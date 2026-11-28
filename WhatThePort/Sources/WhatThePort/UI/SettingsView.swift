@@ -457,7 +457,7 @@ private struct AboutPane: View {
                         get: { updater.automaticallyDownloadsUpdates },
                         set: updater.setAutomaticallyDownloadsUpdates
                     )) {
-                        SettingLabel(L10n.text("Download and install updates automatically"), caption: L10n.text("Installs when you quit. Some updates may ask to restart the app."))
+                        SettingLabel(L10n.text("Download and install updates automatically"), caption: L10n.text("Installs when your Mac is idle, or straight away from the notification."))
                     }
                     .disabled(!updater.automaticallyChecksForUpdates)
                 }

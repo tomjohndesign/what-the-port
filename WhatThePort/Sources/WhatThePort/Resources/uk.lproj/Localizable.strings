@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "Неактивний %@ · без з’єднань";
 "Image" = "Образ";
 "Installed" = "Встановлено";
-"Installs when you quit. Some updates may ask to restart the app." = "Встановлюється під час виходу. Деякі оновлення можуть потребувати перезапуску програми.";
+"Installs when your Mac is idle, or straight away from the notification." = "Встановлюється, коли Mac неактивний, або одразу зі сповіщення.";
 "Install…" = "Встановити…";
 "Integrations" = "Інтеграції";
 "It" = "Він";
@@ -186,6 +186,8 @@
 "Name" = "Назва";
 "Port" = "Порт";
 "Recency" = "Нещодавні";
+"Restart now" = "Перезапустити зараз";
+"Restart to update now, or it updates by itself the next time your Mac is idle." = "Перезапустіть, щоб оновити зараз, або оновлення встановиться саме, коли Mac наступного разу буде неактивний.";
 "Sort servers" = "Сортувати сервери";
 "Usage" = "Використання";
 "Ports" = "Порти";
@@ -286,6 +288,7 @@
 "Vercel previews" = "Перегляди Vercel";
 "Version %@" = "Версія %@";
 "Version %@ (%@)" = "Версія %@ (%@)";
+"WhatThePort %@ is ready" = "WhatThePort %@ готовий";
 "WTP TUI" = "WTP TUI";
 "WTP now has TUI" = "WTP тепер має TUI";
 "Waiting for permission…" = "Очікування дозволу…";

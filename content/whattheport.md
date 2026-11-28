@@ -31,7 +31,7 @@
 2. Drag WhatThePort onto the Applications shortcut, then open it from Applications.
 3. Start a dev server, then click the dot grid in the menu bar or press ⌥⌘P.
 
-The prebuilt download is for Apple Silicon Macs running macOS 14 Sonoma or later. Updates are signed and install automatically when you quit. To build from source you need Swift 5.9 or later: `cd WhatThePort && swift build`.
+The prebuilt download is for Apple Silicon Macs running macOS 14 Sonoma or later. Updates are signed and install automatically: restart from the notification when one is ready, or the app installs it by itself when your Mac is next idle or locked. To build from source you need Swift 5.9 or later: `cd WhatThePort && swift build`.
 
 ## The wtp command
 

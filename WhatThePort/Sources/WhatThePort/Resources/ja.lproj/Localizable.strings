@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "アイドル %@ · 接続なし";
 "Image" = "イメージ";
 "Installed" = "インストール済み";
-"Installs when you quit. Some updates may ask to restart the app." = "終了時にインストールします。アップデートによってはアプリの再起動が必要です。";
+"Installs when your Mac is idle, or straight away from the notification." = "Mac がアイドル状態のとき、または通知からすぐにインストールします。";
 "Install…" = "インストール…";
 "Integrations" = "連携";
 "It" = "このサーバー";
@@ -186,6 +186,8 @@
 "Name" = "名前";
 "Port" = "ポート";
 "Recency" = "最近";
+"Restart now" = "今すぐ再起動";
+"Restart to update now, or it updates by itself the next time your Mac is idle." = "今すぐ再起動してアップデートするか、次に Mac がアイドル状態になったときに自動でアップデートされます。";
 "Sort servers" = "サーバーを並べ替え";
 "Usage" = "使用量";
 "Ports" = "ポート";
@@ -286,6 +288,7 @@
 "Vercel previews" = "Vercel プレビュー";
 "Version %@" = "バージョン %@";
 "Version %@ (%@)" = "バージョン %@（%@）";
+"WhatThePort %@ is ready" = "WhatThePort %@ の準備ができました";
 "WTP TUI" = "WTP TUI";
 "WTP now has TUI" = "WTP に TUI が登場";
 "Waiting for permission…" = "許可を待機中…";

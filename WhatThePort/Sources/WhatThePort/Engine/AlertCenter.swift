@@ -17,6 +17,8 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         static let tipCategory = "tip-reminder"
         static let tip = "tip"
         static let share = "share"
+        static let updateCategory = "update-ready"
+        static let restart = "restart"
     }
 
     /// How long a server must stay over the threshold before we alert.
@@ -47,9 +49,13 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationAction(identifier: Action.tip, title: L10n.text("Tip jar"), options: [.foreground]),
             UNNotificationAction(identifier: Action.share, title: L10n.text("Share"), options: [.foreground]),
         ]
+        let updateActions = [
+            UNNotificationAction(identifier: Action.restart, title: L10n.text("Restart now"), options: []),
+        ]
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Action.category, actions: actions, intentIdentifiers: []),
             UNNotificationCategory(identifier: Action.tipCategory, actions: tipActions, intentIdentifiers: []),
+            UNNotificationCategory(identifier: Action.updateCategory, actions: updateActions, intentIdentifiers: []),
         ])
         // Before onboarding, the Leaks step asks with context instead.
         guard UserDefaults.standard.bool(forKey: Preferences.onboarded) else { return }
@@ -217,6 +223,28 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["announcement-tip"])
     }
 
+    /// An update has downloaded. Restarting installs it; otherwise the app
+    /// installs it by itself when the Mac is next idle (AppUpdater).
+    func announceUpdate(version: String) {
+        guard isAvailable else { return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let status = await center.notificationSettings().authorizationStatus
+            guard status == .authorized || status == .provisional else { return }
+            let content = UNMutableNotificationContent()
+            content.title = L10n.format("WhatThePort %@ is ready", version)
+            content.body = L10n.text("Restart to update now, or it updates by itself the next time your Mac is idle.")
+            content.categoryIdentifier = Action.updateCategory
+            content.userInfo = ["announcement": "update"]
+            try? await center.add(UNNotificationRequest(identifier: "announcement-update", content: content, trigger: nil))
+        }
+    }
+
+    func clearUpdateAnnouncement() {
+        guard isAvailable else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["announcement-update"])
+    }
+
     /// Shows the share menu under the menu bar icon. When the menu bar is hiding
     /// the icon there's nothing to show it from, so copy the link instead.
     private func share() {
@@ -250,7 +278,10 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         let announcement = response.notification.request.content.userInfo["announcement"] as? String
         let action = response.actionIdentifier
         Task { @MainActor in
-            if announcement == "tip" {
+            if announcement == "update" {
+                // Restarting is the notification's only purpose, so a click on it restarts too.
+                AppUpdater.shared.installUpdate()
+            } else if announcement == "tip" {
                 // The tip jar is the reminder's main action, so a click on it goes there too.
                 if action == Action.share { self.share() } else { NSWorkspace.shared.open(FeedbackLink.tip) }
             } else if announcement != nil {

@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "לא פעיל %@ · ללא חיבורים";
 "Image" = "אימג׳";
 "Installed" = "מותקן";
-"Installs when you quit. Some updates may ask to restart the app." = "מותקן ביציאה. עדכונים מסוימים עשויים לבקש הפעלה מחדש של היישום.";
+"Installs when your Mac is idle, or straight away from the notification." = "מותקן כשה-Mac לא בשימוש, או מיד דרך ההתראה.";
 "Install…" = "התקנה…";
 "Integrations" = "שילובים";
 "It" = "הוא";
@@ -186,6 +186,8 @@
 "Name" = "שם";
 "Port" = "פורט";
 "Recency" = "אחרונים";
+"Restart now" = "הפעלה מחדש עכשיו";
+"Restart to update now, or it updates by itself the next time your Mac is idle." = "הפעילו מחדש כדי לעדכן עכשיו, או שהעדכון יותקן מעצמו בפעם הבאה שה-Mac לא יהיה בשימוש.";
 "Sort servers" = "מיון שרתים";
 "Usage" = "שימוש";
 "Ports" = "פורטים";
@@ -286,6 +288,7 @@
 "Vercel previews" = "תצוגות מקדימות של Vercel";
 "Version %@" = "גרסה %@";
 "Version %@ (%@)" = "גרסה %@ (%@)";
+"WhatThePort %@ is ready" = "WhatThePort %@ מוכן";
 "WTP TUI" = "WTP TUI";
 "WTP now has TUI" = "ל־WTP יש כעת TUI";
 "Waiting for permission…" = "ממתין להרשאה…";
