@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "Inaktiv %@ · keine Verbindungen";
 "Image" = "Image";
 "Installed" = "Installiert";
-"Installs when you quit. Some updates may ask to restart the app." = "Installation beim Beenden. Manche Updates erfordern einen Neustart der App.";
+"Installs when your Mac is idle, or straight away from the notification." = "Wird installiert, wenn dein Mac inaktiv ist, oder sofort über die Mitteilung.";
 "Install…" = "Installieren…";
 "Integrations" = "Integrationen";
 "It" = "Er";
@@ -186,6 +186,8 @@
 "Name" = "Name";
 "Port" = "Port";
 "Recency" = "Zuletzt gestartet";
+"Restart now" = "Jetzt neu starten";
+"Restart to update now, or it updates by itself the next time your Mac is idle." = "Starte jetzt neu, um zu aktualisieren, oder WTP aktualisiert sich selbst, wenn dein Mac das nächste Mal inaktiv ist.";
 "Sort servers" = "Server sortieren";
 "Usage" = "Nutzung";
 "Ports" = "Ports";
@@ -286,6 +288,7 @@
 "Vercel previews" = "Vercel-Vorschauen";
 "Version %@" = "Version %@";
 "Version %@ (%@)" = "Version %@ (%@)";
+"WhatThePort %@ is ready" = "WhatThePort %@ ist bereit";
 "WTP TUI" = "WTP TUI";
 "WTP now has TUI" = "WTP jetzt mit TUI";
 "Waiting for permission…" = "Warten auf Erlaubnis…";

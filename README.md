@@ -56,7 +56,7 @@ The prebuilt download is for **Apple Silicon Macs running macOS 14 or later**. T
 - **Alerts** - Notifications with Details, Stop and Snooze when a server passes your memory threshold or grows fast
 - **Automatic clean up (optional)** - Off, Ask or Automatic; fast-growing servers are never stopped automatically
 - **Previews and pull requests (optional)** - A Vercel preview button and the branch's pull request, via the GitHub CLI you're already signed in to
-- **Automatic updates** - Signed updates download in the background and install when you quit; controls and manual checks in Settings → About
+- **Automatic updates** - Signed updates download in the background. A notification offers to restart and install one straight away; otherwise it installs when your Mac is next idle or locked, or when you quit. Controls and manual checks are in Settings → About
 - **Global shortcut** - ⌥⌘P opens the popover
 - **Terminal UI** - `wtp` shows the same servers, details and Clean up in your terminal
 - **Light and dark mode** - Follows your Mac’s appearance, with matching port numbers and colon colors

@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "空闲 %@ · 无连接";
 "Image" = "镜像";
 "Installed" = "已安装";
-"Installs when you quit. Some updates may ask to restart the app." = "退出时安装。部分更新可能要求重启应用。";
+"Installs when your Mac is idle, or straight away from the notification." = "在 Mac 空闲时安装，或从通知中立即安装。";
 "Install…" = "安装…";
 "Integrations" = "集成";
 "It" = "服务器";
@@ -186,6 +186,8 @@
 "Name" = "名称";
 "Port" = "端口";
 "Recency" = "最近启动";
+"Restart now" = "立即重启";
+"Restart to update now, or it updates by itself the next time your Mac is idle." = "立即重启以完成更新，或在 Mac 下次空闲时自动更新。";
 "Sort servers" = "排序服务器";
 "Usage" = "用量";
 "Ports" = "端口";
@@ -286,6 +288,7 @@
 "Vercel previews" = "Vercel 预览";
 "Version %@" = "版本 %@";
 "Version %@ (%@)" = "版本 %@（%@）";
+"WhatThePort %@ is ready" = "WhatThePort %@ 已就绪";
 "WTP TUI" = "WTP 终端界面";
 "WTP now has TUI" = "WTP 已支持终端界面";
 "Waiting for permission…" = "正在等待授权…";

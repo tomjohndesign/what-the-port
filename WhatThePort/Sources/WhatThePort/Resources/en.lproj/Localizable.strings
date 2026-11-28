@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "Idle %@ · no connections";
 "Image" = "Image";
 "Installed" = "Installed";
-"Installs when you quit. Some updates may ask to restart the app." = "Installs when you quit. Some updates may ask to restart the app.";
+"Installs when your Mac is idle, or straight away from the notification." = "Installs when your Mac is idle, or straight away from the notification.";
 "Install…" = "Install…";
 "Integrations" = "Integrations";
 "It" = "It";
@@ -186,6 +186,8 @@
 "Name" = "Name";
 "Port" = "Port";
 "Recency" = "Recency";
+"Restart now" = "Restart now";
+"Restart to update now, or it updates by itself the next time your Mac is idle." = "Restart to update now, or it updates by itself the next time your Mac is idle.";
 "Sort servers" = "Sort servers";
 "Usage" = "Usage";
 "Ports" = "Ports";
@@ -286,6 +288,7 @@
 "Vercel previews" = "Vercel previews";
 "Version %@" = "Version %@";
 "Version %@ (%@)" = "Version %@ (%@)";
+"WhatThePort %@ is ready" = "WhatThePort %@ is ready";
 "WTP TUI" = "WTP TUI";
 "WTP now has TUI" = "WTP now has TUI";
 "Waiting for permission…" = "Waiting for permission…";
