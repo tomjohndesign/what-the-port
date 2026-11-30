@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { FlickerSpinner } from 'flicker-dot'
 import styles from './landing.module.css'
 import { AMBER, BackIcon, Chevron, ClaudeIcon, CodexIcon, Colon, ContainerIcon, DotGrid, OpenIcon, PauseIcon, PlayIcon, ServiceIcon, VercelIcon } from './icons'
 import { type AppLanguageCode, type Localizer, localizer } from './languages'
@@ -208,6 +209,30 @@ function Header({ title, onBack, backLabel }: { title: string; onBack?: () => vo
         </button>
       )}
     </div>
+  )
+}
+
+const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
+
+// DotGlyph.loading in DotGrid.swift, the same Flicker "Classic loading" frames, padded to Flicker's 7×7.
+const LOADING_GRIDS = [
+  ['.###.', '....#', '....#', '.....', '.....'],
+  ['...#.', '....#', '....#', '....#', '...#.'],
+  ['.....', '.....', '....#', '....#', '.###.'],
+  ['.....', '.....', '#....', '#....', '.###.'],
+  ['.#...', '#....', '#....', '#....', '.#...'],
+  ['.###.', '#....', '#....', '.....', '.....'],
+].map((rows) => {
+  const padded = ['.......', ...rows.map((row) => `.${row}.`), '.......']
+  return padded.flatMap((row) => row.split('').map((dot) => dot === '#'))
+})
+
+// The row's "agent is working" loader: DotSpinner at the agent icon's size.
+function AgentWorking({ label }: { label: string }) {
+  return (
+    <span className={styles.agentWorking} title={label} aria-label={label} role="img">
+      <FlickerSpinner grids={LOADING_GRIDS} variant="5x5" size={12} onColor="rgb(245 245 247 / 75%)" offColor="rgb(245 245 247 / 12%)" title={label} />
+    </span>
   )
 }
 
@@ -456,7 +481,7 @@ function ListView({ demo, l }: { demo: Demo; l: Localizer }) {
                     </svg>
                   </span>
                 )}
-                <span className={styles.portLabel}>
+                <span className={`${styles.portLabel} ${s.working ? styles.shimmer : ''}`}>
                   <Colon state={s.status} color={portColor(s.port)} />
                   <span className={styles.rowPort} style={{ color: portColor(s.port) }}>
                     {s.port}
@@ -467,6 +492,9 @@ function ListView({ demo, l }: { demo: Demo; l: Localizer }) {
                     {shortBranch(s.branch).replaceAll('-', ' ')}
                   </span>
                   <span className={styles.rowSub} style={{ color: s.context.tone === 'amber' ? AMBER : '#EBEBF599' }}>
+                    {!cleaning && s.working && s.context.agent && (
+                      <AgentWorking label={l.format('%@ is working', AGENT_NAMES[s.context.agent])} />
+                    )}
                     {cleaning && s.cleanUp ? REASON_ICONS[s.cleanUp.reason] : s.container ? <ServiceIcon service={s.container.service} color={s.context.tone === 'amber' ? AMBER : undefined} /> : <AgentIcon agent={s.context.agent} />}
                     <span className={styles.ellipsis}>
                       {flash === s.port
@@ -668,6 +696,7 @@ function DetailView({ demo, server, l }: { demo: Demo; server: Server; l: Locali
         [
           'Session',
           <span key="session" className={styles.infoValue}>
+            {server.working && <AgentWorking label={l.format('%@ is working', AGENT_NAMES[server.session.agent])} />}
             <AgentIcon agent={server.session.agent} />
             <span className={`${styles.ellipsis} ${styles.t1}`}>{server.session.title}</span>
             <span style={{ flexGrow: 1 }} />
@@ -689,7 +718,7 @@ function DetailView({ demo, server, l }: { demo: Demo; server: Server; l: Locali
       <div className={styles.popHead}>
         <Header title={server.name} onBack={() => demo.go({ name: 'list' }, -1)} backLabel={l.text('Back')} />
         <div className={styles.popDisplay} style={{ justifyContent: 'space-between' }}>
-          <span className={styles.popDisplay} dir="ltr">
+          <span className={`${styles.popDisplay} ${server.working ? styles.shimmer : ''}`} dir="ltr">
             <Colon state={server.status} color={portColor(server.port)} dot={6} gap={6} />
             <span className={styles.popBig} style={{ color: portColor(server.port) }}>
               {server.port}

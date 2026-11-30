@@ -13,6 +13,7 @@
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
+    "flicker-dot": "^0.2.0",
     "marked": "^18.0.14",
     "next": "^14.0.0",
     "react": "^18.2.0",

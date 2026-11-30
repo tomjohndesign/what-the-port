@@ -19,6 +19,8 @@ export type Server = {
   startedMinutesAgo: number
   context: { agent?: Agent; text: string; tone?: 'amber' }
   session?: { agent: Agent; title: string; id: string }
+  // The agent that started the server is mid-turn: the port shimmers and a loader leads the row's subline.
+  working?: true
   chart: 'steady' | 'leaking' | 'flat'
   spark: string
   processes: { pid: number; command: string; memory: number; cpu: number }[]
@@ -47,6 +49,7 @@ export const SERVERS: Server[] = [
     context: { agent: 'claude', text: 'what the port · up 3h' },
     lines: (l) => ({ context: `what the port · ${l.format('up %@', l.duration(180, true))}`, running: l.duration(192) }),
     session: { agent: 'claude', title: 'Dot-grid menu bar icon', id: '68c8fda6' },
+    working: true,
     chart: 'steady',
     spark: 'M0 13 L4 12 L8 12.5 L12 10 L16 11 L20 8 L24 9 L28 7 L32 8 L36 6 L40 6.5 L44 5',
     processes: [

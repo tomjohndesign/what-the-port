@@ -34,6 +34,8 @@ struct PortLabel: View {
     let status: ServerStatus
     let color: Color
     var large = false
+    /// Set while the agent that started the server is working.
+    var shimmering = false
 
     var body: some View {
         HStack(spacing: large ? 6 : 5) {
@@ -42,7 +44,44 @@ struct PortLabel: View {
                 .font(large ? Theme.display : Theme.monoMedium)
                 .foregroundStyle(color)
         }
+        .shimmer(shimmering)
         .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+/// Dims the content and sweeps a band of full brightness across it, left to
+/// right. Off when Reduce Motion is on.
+struct Shimmer: ViewModifier {
+    let isActive: Bool
+    var period: TimeInterval = 1.6
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if isActive && !reduceMotion {
+            content.mask {
+                TimelineView(.animation) { timeline in
+                    GeometryReader { geometry in
+                        let width = geometry.size.width
+                        let band = max(width * 0.6, 24)
+                        let progress = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(.black.opacity(0.45))
+                            LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: band)
+                                .offset(x: -band + (width + band) * progress)
+                        }
+                    }
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func shimmer(_ isActive: Bool) -> some View {
+        modifier(Shimmer(isActive: isActive))
     }
 }
 

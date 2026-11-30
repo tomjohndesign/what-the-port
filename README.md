@@ -16,7 +16,7 @@ WhatThePort is a native Swift app that lives in your menu bar, with no Dock icon
 
 ### Knows which agent started it
 
-Servers launched by Claude Code, Codex, Conductor, or [Pane](https://runpane.com) link back to the session that started them. Pick up the conversation, jump to the Pane terminal, check the branch, or open a Vercel preview. Optional pull request links use the GitHub CLI you’re already signed in to.
+Servers launched by Claude Code, Codex, Conductor, or [Pane](https://runpane.com) link back to the session that started them, and the port shimmers while a Claude Code or Codex agent is working. Pick up the conversation, jump to the Pane terminal, check the branch, or open a Vercel preview. Optional pull request links use the GitHub CLI you’re already signed in to.
 
 ![Marketing demo of a server’s detail view with its agent session, git branch, memory and CPU charts, and preview link](docs/images/sessions.jpg)
 
@@ -117,7 +117,7 @@ Open Settings from the gear in the popover (⌘,):
 
 ## How It Works
 
-WhatThePort reads listening TCP sockets with `lsof`, then inspects each server's process tree directly through `libproc` and `sysctl`: memory footprint, CPU time, working directory, arguments and environment. From the working directory it finds the project manifest, framework and git branch. Session links come from environment variables that Claude Code and Conductor pass to the commands they run, and from Codex's session files. It rescans every 2 seconds. In monorepos, sibling servers stay separate from their shared task runner. When one process serves several ports, each row shows its server’s usage; totals count each process once, and the memory bar divides shared usage between those ports. Stopping or restarting that process affects all ports it serves.
+WhatThePort reads listening TCP sockets with `lsof`, then inspects each server's process tree directly through `libproc` and `sysctl`: memory footprint, CPU time, working directory, arguments and environment. From the working directory it finds the project manifest, framework and git branch. Session links come from environment variables that Claude Code and Conductor pass to the commands they run, and from Codex's session files. Whether an agent is working comes from Claude Code's session status files in `~/.claude/sessions` and the open task in Codex's session log. It rescans every 2 seconds. In monorepos, sibling servers stay separate from their shared task runner. When one process serves several ports, each row shows its server’s usage; totals count each process once, and the memory bar divides shared usage between those ports. Stopping or restarting that process affects all ports it serves.
 
 Container runtimes publish container ports from their own helper process. When a helper holds a port, WhatThePort asks that runtime’s local Docker Engine socket which container owns it, and follows the engine’s events and stats in the background while it does. A container row never counts or stops the helper; stop and restart work like `docker stop` and `docker restart`. Clean up only lists a container when it leaks, since its traffic can stay inside the compose network, and database images are protected.
 

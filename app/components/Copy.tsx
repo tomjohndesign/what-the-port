@@ -88,8 +88,8 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
           <PortLabel port="3000" colon="on" label="Sessions" />
           <h2 className={styles.headline}>Knows which agent started it.</h2>
           <p className={styles.body}>
-            Servers launched by Claude Code, Codex, Conductor or Pane link back to the session that started them. Pick up
-            the conversation, check the branch, or open the Vercel preview for the same commit.
+            Servers launched by Claude Code, Codex, Conductor or Pane link back to the session that started them, and the port shimmers while
+            that agent is working. Pick up the conversation, check the branch, or open the Vercel preview for the same commit.
           </p>
           <ul className={styles.list}>
             {TOOLS.map((tool) => (

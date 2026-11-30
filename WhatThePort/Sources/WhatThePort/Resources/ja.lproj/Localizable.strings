@@ -233,6 +233,7 @@
 "Servers" = "サーバー";
 "Session" = "セッション";
 "Session ID" = "セッション ID";
+"%@ is working" = "%@ が作業中";
 "Settings" = "設定";
 "Settings…" = "設定…";
 "Setup complete" = "設定完了";

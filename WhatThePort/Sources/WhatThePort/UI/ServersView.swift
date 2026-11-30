@@ -472,7 +472,8 @@ struct ServerRow: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
 
-            PortLabel(port: server.port, status: status, color: Theme.portColor(at: monitor.colorIndex(for: server.port)))
+            PortLabel(port: server.port, status: status, color: Theme.portColor(at: monitor.colorIndex(for: server.port)),
+                      shimmering: server.agent?.isWorking == true)
                 .frame(width: 58, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -545,7 +546,13 @@ struct ServerRow: View {
             attentionText(L10n.format("Over %@ GB", MemoryChart.trim(Double(monitor.alertThreshold) / Format.gigabyte)))
         } else {
             HStack(spacing: 5) {
-                if let agent = server.agent { AgentGlyph(kind: agent.kind, size: 10) }
+                if let agent = server.agent {
+                    if agent.isWorking {
+                        DotSpinner(size: 10, color: Theme.text1.opacity(0.75))
+                            .help(agent.workingText)
+                    }
+                    AgentGlyph(kind: agent.kind, size: 10)
+                }
                 if let container = server.container {
                     // Like native rows, only the image truncates; the time always shows.
                     ServiceGlyph(service: container.service)

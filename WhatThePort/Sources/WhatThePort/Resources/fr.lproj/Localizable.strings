@@ -233,6 +233,7 @@
 "Servers" = "Serveurs";
 "Session" = "Session";
 "Session ID" = "Identifiant de session";
+"%@ is working" = "%@ travaille";
 "Settings" = "Réglages";
 "Settings…" = "Réglages…";
 "Setup complete" = "Configuration terminée";
