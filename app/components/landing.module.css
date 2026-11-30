@@ -1159,6 +1159,32 @@
   direction: ltr;
 }
 
+/* Shimmer in PortLabel (Components.swift), while the agent that started a server is working:
+   dimmed, with a full-brightness band sweeping left to right. */
+.shimmer {
+  -webkit-mask-image: linear-gradient(90deg, rgb(0 0 0 / 45%) 40%, #000 50%, rgb(0 0 0 / 45%) 60%);
+  mask-image: linear-gradient(90deg, rgb(0 0 0 / 45%) 40%, #000 50%, rgb(0 0 0 / 45%) 60%);
+  -webkit-mask-size: 250% 100%;
+  mask-size: 250% 100%;
+  animation: portShimmer 1.6s linear infinite;
+}
+
+@keyframes portShimmer {
+  from {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  to {
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}
+
+.agentWorking {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
 .rowPort {
   width: 49px;
   flex-shrink: 0;
@@ -1986,3 +2012,12 @@
 .view[dir='rtl'] :is(.rowMemory, .mono, .memoryLegend b) { unicode-bidi: plaintext; }
 .view[dir='rtl'] .rowMemory { text-align: left; }
 .view[dir='rtl'] .chart { direction: ltr; }
+
+/* Like the app, Reduce Motion drops the shimmer; the loader holds its first frame. */
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}

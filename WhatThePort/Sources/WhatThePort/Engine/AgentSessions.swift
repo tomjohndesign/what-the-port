@@ -20,8 +20,11 @@ struct AgentSession: Equatable {
     let startedAt: Date?
     /// The directory the agent was started in, used to resume it.
     let directory: String?
+    /// True while the agent is in the middle of a turn.
+    var isWorking = false
 
     var shortID: String { String(id.prefix(8)) }
+    var workingText: String { L10n.format("%@ is working", kind.rawValue) }
 }
 
 /// Links a server to the coding-agent session that started it.
@@ -29,13 +32,35 @@ struct AgentSession: Equatable {
 /// Claude Code exports `CLAUDE_CODE_SESSION_ID` to every command it runs, so a
 /// server's environment identifies its session exactly. Codex sessions are
 /// matched by working directory against `~/.codex/sessions`.
+///
+/// Whether the agent is working comes from Claude Code's live status files in
+/// `~/.claude/sessions`, and from the open task in a Codex session's log.
 final class AgentSessionResolver {
-    private let home = FileManager.default.homeDirectoryForCurrentUser
+    private let home: URL
     private var claudeCache: [String: (session: AgentSession, checkedAt: Date)] = [:]
     private var codexIndex: [String: AgentSession] = [:]
     private var codexIndexedAt: Date = .distantPast
+    private var busyClaudeSessions: Set<String> = []
+    private var claudeStatusReadAt: Date = .distantPast
+    private var codexWorking: [URL: (modified: Date, working: Bool)] = [:]
+
+    /// A Codex log untouched for this long is a crashed or abandoned turn, not a working one.
+    static let codexStaleAfter: TimeInterval = 10 * 60
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.home = home
+    }
 
     func resolve(environment: [String: String], cwd: String?, claude: Bool = true, codex: Bool = true) -> AgentSession? {
+        guard var session = match(environment: environment, cwd: cwd, claude: claude, codex: codex) else { return nil }
+        switch session.kind {
+        case .claudeCode: session.isWorking = claudeIsBusy(id: session.id)
+        case .codex: session.isWorking = session.transcript.map(codexIsWorking) ?? false
+        }
+        return session
+    }
+
+    private func match(environment: [String: String], cwd: String?, claude: Bool, codex: Bool) -> AgentSession? {
         if claude, let id = environment["CLAUDE_CODE_SESSION_ID"], !id.isEmpty {
             return claudeSession(id: id)
         }
@@ -73,6 +98,32 @@ final class AgentSessionResolver {
         let session = AgentSession(kind: .claudeCode, id: id, title: title, transcript: transcript, startedAt: created, directory: directory)
         claudeCache[id] = (session, Date())
         return session
+    }
+
+    /// Claude Code keeps `~/.claude/sessions/<pid>.json` up to date with each
+    /// running session's status. Keyed by session ID rather than pid, so a
+    /// resumed session still counts. Read at most once a second for all servers.
+    private func claudeIsBusy(id: String) -> Bool {
+        if Date().timeIntervalSince(claudeStatusReadAt) >= 1 {
+            claudeStatusReadAt = Date()
+            busyClaudeSessions = Self.busyClaudeSessions(in: home.appendingPathComponent(".claude/sessions"))
+        }
+        return busyClaudeSessions.contains(id)
+    }
+
+    static func busyClaudeSessions(in folder: URL, isAlive: (pid_t) -> Bool = { kill($0, 0) == 0 }) -> Set<String> {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
+        var busy: Set<String> = []
+        for file in files where file.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: file),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  object["status"] as? String == "busy",
+                  let id = object["sessionId"] as? String,
+                  // A session that crashed mid-turn leaves its file behind.
+                  let pid = (object["pid"] as? NSNumber)?.int32Value, isAlive(pid) else { continue }
+            busy.insert(id)
+        }
+        return busy
     }
 
     private func findClaudeTranscript(id: String) -> URL? {
@@ -149,6 +200,32 @@ final class AgentSessionResolver {
             index[cwd] = (session, modified)
         }
         codexIndex = index.mapValues(\.session)
+    }
+
+    /// A Codex turn runs from `task_started` to `task_complete` or `turn_aborted`.
+    /// Only re-read when the log changes.
+    private func codexIsWorking(_ transcript: URL) -> Bool {
+        guard let modified = try? transcript.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+              Date().timeIntervalSince(modified) < Self.codexStaleAfter else { return false }
+        if let cached = codexWorking[transcript], cached.modified == modified { return cached.working }
+        let working = Self.codexTurnIsOpen(Self.readTail(of: transcript, bytes: 256 * 1024))
+        codexWorking[transcript] = (modified, working)
+        return working
+    }
+
+    /// With no turn event in the tail, a recently written log is mid-turn.
+    static func codexTurnIsOpen(_ text: String) -> Bool {
+        let markers = ["\"task_started\"", "\"task_complete\"", "\"turn_aborted\""]
+        for line in text.split(separator: "\n").reversed()
+        where line.contains("\"event_msg\"") && markers.contains(where: line.contains) {
+            guard let payload = json(line)?["payload"] as? [String: Any] else { continue }
+            switch payload["type"] as? String {
+            case "task_started": return true
+            case "task_complete", "turn_aborted": return false
+            default: continue
+            }
+        }
+        return true
     }
 
     // MARK: - File helpers

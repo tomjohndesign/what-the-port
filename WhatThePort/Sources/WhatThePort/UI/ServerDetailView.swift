@@ -41,7 +41,8 @@ struct ServerDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             PageHeader(title: server.project.name, back: back)
             HStack {
-                PortLabel(port: server.port, status: status, color: Theme.portColor(at: monitor.colorIndex(for: server.port)), large: true)
+                PortLabel(port: server.port, status: status, color: Theme.portColor(at: monitor.colorIndex(for: server.port)), large: true,
+                          shimmering: server.agent?.isWorking == true)
                 Spacer()
                 HStack(spacing: 10) {
                     if server.isPaused {
@@ -124,7 +125,9 @@ struct ServerDetailView: View {
             })
         }
         if let agent = server.agent {
-            rows.append(InfoRow(label: L10n.text("Session"), tooltip: agent.title) { SessionValue(session: agent, server: server) })
+            // The menu label can swallow the spinner's own tooltip, so the row says it too.
+            let tooltip = [agent.title, agent.isWorking ? agent.workingText : nil].compactMap { $0 }.joined(separator: "\n")
+            rows.append(InfoRow(label: L10n.text("Session"), tooltip: tooltip.isEmpty ? nil : tooltip) { SessionValue(session: agent, server: server) })
         }
         if let branch = server.project.branch {
             rows.append(InfoRow(label: L10n.text("Branch"), tooltip: branch) { Text(branch).font(Theme.body).foregroundStyle(Theme.text1) })
@@ -390,6 +393,9 @@ struct SessionValue: View {
             }
         } label: {
             HStack(spacing: 6) {
+                if session.isWorking {
+                    DotSpinner(size: 12, color: Theme.text1.opacity(0.75)).help(session.workingText)
+                }
                 AgentGlyph(kind: session.kind)
                 Text(session.title ?? session.kind.rawValue)
                     .font(Theme.body)

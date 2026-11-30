@@ -233,6 +233,7 @@
 "Servers" = "服务器";
 "Session" = "会话";
 "Session ID" = "会话 ID";
+"%@ is working" = "%@ 正在工作";
 "Settings" = "设置";
 "Settings…" = "设置…";
 "Setup complete" = "设置完成";

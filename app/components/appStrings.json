@@ -73,7 +73,8 @@
     "10 min": "10 Min.",
     "Processes": "Prozesse",
     "Open localhost:%@": "localhost:%@ öffnen",
-    "Preview": "Vorschau"
+    "Preview": "Vorschau",
+    "%@ is working": "%@ arbeitet"
   },
   "fr": {
     "Servers": "Serveurs",
@@ -149,7 +150,8 @@
     "10 min": "10 min",
     "Processes": "Processus",
     "Open localhost:%@": "Ouvrir localhost:%@",
-    "Preview": "Aperçu"
+    "Preview": "Aperçu",
+    "%@ is working": "%@ travaille"
   },
   "es": {
     "Servers": "Servidores",
@@ -225,7 +227,8 @@
     "10 min": "10 min",
     "Processes": "Procesos",
     "Open localhost:%@": "Abrir localhost:%@",
-    "Preview": "Vista previa"
+    "Preview": "Vista previa",
+    "%@ is working": "%@ está trabajando"
   },
   "zh-Hans": {
     "Servers": "服务器",
@@ -301,7 +304,8 @@
     "10 min": "10 分钟",
     "Processes": "进程",
     "Open localhost:%@": "打开 localhost:%@",
-    "Preview": "预览"
+    "Preview": "预览",
+    "%@ is working": "%@ 正在工作"
   },
   "he": {
     "Servers": "שרתים",
@@ -377,7 +381,8 @@
     "10 min": "10 דק׳",
     "Processes": "תהליכים",
     "Open localhost:%@": "פתיחת ⁦localhost:%@⁩",
-    "Preview": "תצוגה מקדימה"
+    "Preview": "תצוגה מקדימה",
+    "%@ is working": "%@ בעבודה"
   },
   "ja": {
     "Servers": "サーバー",
@@ -453,7 +458,8 @@
     "10 min": "10 分",
     "Processes": "プロセス",
     "Open localhost:%@": "localhost:%@ を開く",
-    "Preview": "プレビュー"
+    "Preview": "プレビュー",
+    "%@ is working": "%@ が作業中"
   },
   "uk": {
     "Servers": "Сервери",
@@ -529,6 +535,7 @@
     "10 min": "10 хв",
     "Processes": "Процеси",
     "Open localhost:%@": "Відкрити localhost:%@",
-    "Preview": "Перегляд"
+    "Preview": "Перегляд",
+    "%@ is working": "%@ працює"
   }
 }

@@ -233,6 +233,7 @@
 "Servers" = "Server";
 "Session" = "Sitzung";
 "Session ID" = "Sitzungs-ID";
+"%@ is working" = "%@ arbeitet";
 "Settings" = "Einstellungen";
 "Settings…" = "Einstellungen…";
 "Setup complete" = "Einrichtung abgeschlossen";
