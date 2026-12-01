@@ -1808,6 +1808,19 @@
   color: #b0b0b8;
 }
 
+.footerMeta a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 0.15s ease;
+}
+
+.footerMeta a:hover {
+  color: #ffffff;
+}
+
 .footerLinks {
   display: flex;
   flex-wrap: wrap;

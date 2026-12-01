@@ -210,7 +210,7 @@ notarizes the app, and publishes a signed Sparkle feed under `/updates/`. See
 
 ## About
 
-Made by [Tomjohn](https://tomjohn.design). Explore the [interactive demo](https://whattheport.dev), read the [guides](https://whattheport.dev/guides) to ports, dev servers and coding agents on macOS, or browse the source to see how it works. Agents can read the site as Markdown from [`/llms.txt`](https://whattheport.dev/llms.txt). If WhatThePort saves you time, [buy me a coffee](https://whattheport.dev/tip).
+Made by [Tomjohn](https://www.tomjohn.design/?utm_source=github). Explore the [interactive demo](https://whattheport.dev), read the [guides](https://whattheport.dev/guides) to ports, dev servers and coding agents on macOS, or browse the source to see how it works. Agents can read the site as Markdown from [`/llms.txt`](https://whattheport.dev/llms.txt). If WhatThePort saves you time, [buy me a coffee](https://whattheport.dev/tip).
 
 ## License
 

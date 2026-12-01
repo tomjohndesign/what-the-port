@@ -5,7 +5,7 @@ import { track } from '@vercel/analytics'
 import styles from './guides.module.css'
 import { AppPopover, useDemo } from '../components/App'
 import { AppleIcon, DotGrid } from '../components/icons'
-import { DOWNLOAD_URL, GITHUB_URL } from '../components/sections'
+import { AUTHOR_URL, DOWNLOAD_URL, GITHUB_URL } from '../components/sections'
 
 // Header and footer for the written pages, with the same download tracking as the landing page.
 
@@ -119,7 +119,12 @@ export function Footer() {
           <DotGrid size={18} />
           WhatThePort
         </span>
-        <span className={styles.footerMeta}>Free and open source · Made by Tomjohn</span>
+        <span className={styles.footerMeta}>
+          Free and open source · Made by{' '}
+          <a href={AUTHOR_URL} target="_blank" rel="noopener">
+            Tomjohn
+          </a>
+        </span>
         <nav className={styles.footerLinks} aria-label="Footer">
           <a href="/">Home</a>
           <a href="/guides">Guides</a>
@@ -129,7 +134,7 @@ export function Footer() {
           <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
             GitHub <span aria-hidden="true">↗</span>
           </a>
-          <a href="https://tomjohn.design" target="_blank" rel="noopener noreferrer">
+          <a href={AUTHOR_URL} target="_blank" rel="noopener">
             tomjohn.design <span aria-hidden="true">↗</span>
           </a>
         </nav>
