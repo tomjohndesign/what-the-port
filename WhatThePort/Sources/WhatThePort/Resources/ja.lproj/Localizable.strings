@@ -344,7 +344,7 @@
 "Bring back now" = "今すぐ戻す";
 "Bring back" = "戻す";
 "Bringing work back…" = "作業を戻しています…";
-"Claude Code is working in %@" = "Claude Code は %@ で作業中です";
+"Claude is working in %@" = "Claude は %@ で作業中です";
 "Claude Code moved to %@" = "Claude Code を %@ に移しました";
 "Claude keeps working on a cloud computer in your own account while the Mac sleeps. Open the lid and the work comes back." = "Mac がスリープしている間、Claude はあなたのアカウントのクラウドコンピュータで作業を続けます。蓋を開けると作業が戻ってきます。";
 "Cloud computer" = "クラウドコンピュータ";

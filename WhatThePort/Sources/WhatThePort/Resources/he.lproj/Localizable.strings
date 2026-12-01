@@ -344,7 +344,7 @@
 "Bring back now" = "להחזיר עכשיו";
 "Bring back" = "להחזיר";
 "Bringing work back…" = "העבודה חוזרת…";
-"Claude Code is working in %@" = "Claude Code עובד ב־%@";
+"Claude is working in %@" = "Claude עובד ב־%@";
 "Claude Code moved to %@" = "Claude Code עבר ל־%@";
 "Claude keeps working on a cloud computer in your own account while the Mac sleeps. Open the lid and the work comes back." = "Claude ממשיך לעבוד על מחשב ענן בחשבון שלך בזמן שה־Mac ישן. פותחים את המכסה והעבודה חוזרת.";
 "Cloud computer" = "מחשב ענן";

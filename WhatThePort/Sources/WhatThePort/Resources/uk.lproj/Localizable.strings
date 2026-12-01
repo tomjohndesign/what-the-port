@@ -344,7 +344,7 @@
 "Bring back now" = "Повернути зараз";
 "Bring back" = "Повернути";
 "Bringing work back…" = "Повертаємо роботу…";
-"Claude Code is working in %@" = "Claude Code працює в %@";
+"Claude is working in %@" = "Claude працює в %@";
 "Claude Code moved to %@" = "Claude Code перенесено в %@";
 "Claude keeps working on a cloud computer in your own account while the Mac sleeps. Open the lid and the work comes back." = "Поки Mac спить, Claude працює далі на хмарному комп’ютері у вашому власному обліковому записі. Відкрийте кришку — і робота повернеться.";
 "Cloud computer" = "Хмарний комп’ютер";

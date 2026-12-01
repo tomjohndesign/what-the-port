@@ -50,7 +50,7 @@ struct CloudStrip: View {
         case .returning: return L10n.text("Bringing work back…")
         case .idle, .inCloud:
             if center.handovers.contains(where: { $0.state == .failed }) { return L10n.text("Some work couldn't come back") }
-            return L10n.format("Claude Code is working in %@", providerName)
+            return L10n.format("Claude is working in %@", providerName)
         }
     }
 

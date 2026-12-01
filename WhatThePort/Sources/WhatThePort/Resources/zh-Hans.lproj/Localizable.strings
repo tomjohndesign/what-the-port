@@ -344,7 +344,7 @@
 "Bring back now" = "立即取回";
 "Bring back" = "取回";
 "Bringing work back…" = "正在取回工作…";
-"Claude Code is working in %@" = "Claude Code 正在 %@ 中工作";
+"Claude is working in %@" = "Claude 正在 %@ 中工作";
 "Claude Code moved to %@" = "Claude Code 已转移到 %@";
 "Claude keeps working on a cloud computer in your own account while the Mac sleeps. Open the lid and the work comes back." = "Mac 睡眠时，Claude 会在你自己账户中的云端电脑上继续工作。打开屏幕，工作就会回来。";
 "Cloud computer" = "云端电脑";

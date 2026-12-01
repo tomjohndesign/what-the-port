@@ -344,7 +344,7 @@
 "Bring back now" = "Jetzt zurückholen";
 "Bring back" = "Zurückholen";
 "Bringing work back…" = "Arbeit wird zurückgeholt…";
-"Claude Code is working in %@" = "Claude Code arbeitet in %@";
+"Claude is working in %@" = "Claude arbeitet in %@";
 "Claude Code moved to %@" = "Claude Code ist zu %@ umgezogen";
 "Claude keeps working on a cloud computer in your own account while the Mac sleeps. Open the lid and the work comes back." = "Claude arbeitet auf einem Cloud-Rechner in deinem eigenen Konto weiter, während der Mac schläft. Klapp ihn auf, und die Arbeit kommt zurück.";
 "Cloud computer" = "Cloud-Rechner";
