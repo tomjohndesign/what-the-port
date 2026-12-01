@@ -8,7 +8,7 @@ import { SectionCopy } from './Copy'
 import { DotMatrix } from './DotMatrix'
 import { DotGrid } from './icons'
 import { Screen } from './Screen'
-import { DOWNLOAD_URL, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
+import { AUTHOR_URL, DOWNLOAD_URL, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
 import { useHeadlineLanguage } from './LanguageHeadline'
 import { TerminalWindow } from './Terminal'
 
@@ -250,7 +250,12 @@ function Footer() {
           <DotGrid size={22} />
           WhatThePort
         </span>
-        <span className={styles.footerMeta}>Free and open source · Made by Tomjohn</span>
+        <span className={styles.footerMeta}>
+          Free and open source · Made by{' '}
+          <a href={AUTHOR_URL} target="_blank" rel="noopener">
+            Tomjohn
+          </a>
+        </span>
         <nav className={styles.footerLinks} aria-label="Footer">
           <a href={DOWNLOAD_URL} download onClick={() => track('Download', { location: 'footer' })}>
             Download <span aria-hidden="true">↗</span>
@@ -259,7 +264,7 @@ function Footer() {
           <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
             GitHub <span aria-hidden="true">↗</span>
           </a>
-          <a href="https://tomjohn.design" target="_blank" rel="noopener noreferrer">
+          <a href={AUTHOR_URL} target="_blank" rel="noopener">
             tomjohn.design <span aria-hidden="true">↗</span>
           </a>
         </nav>

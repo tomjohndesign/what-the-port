@@ -1,5 +1,7 @@
 export const DOWNLOAD_URL = '/WhatThePort.dmg'
 export const GITHUB_URL = 'https://github.com/tomjohndesign/what-the-port'
+// Backlinks to the author's site carry a source so visits from here show up in its analytics.
+export const AUTHOR_URL = 'https://www.tomjohn.design/?utm_source=whattheport'
 
 // One entry per scroll step. `scene` is the room the laptop sits in while this
 // section is on screen; `menu` is its label in the fake menu bar; `logo` is the

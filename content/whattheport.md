@@ -7,7 +7,7 @@
 - Source code (MIT): https://github.com/tomjohndesign/what-the-port
 - Guides: https://whattheport.dev/guides
 - Price: free. No account.
-- Made by Tom John (https://tomjohn.design)
+- Made by Tom John (https://www.tomjohn.design/?utm_source=whattheport)
 
 ## What it does
 
