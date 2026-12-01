@@ -37,6 +37,7 @@ struct WhatThePortApp: App {
         AlertCenter.shared.remindAboutTips()
         HotKey.shared.setEnabled(UserDefaults.standard.bool(forKey: Preferences.hotkey))
         monitor.start()
+        CloudHandoverCenter.shared.applySettings(launching: true)
         Usage.start()
     }
 

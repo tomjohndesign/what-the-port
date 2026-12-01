@@ -34,6 +34,15 @@ enum StatusItemMenu {
         browser.isEnabled = !monitor.servers.isEmpty
         menu.addItem(browser)
 
+        let cloud = CloudHandoverCenter.shared
+        if cloud.phase == .inCloud {
+            menu.addItem(ActionItem(L10n.text("Bring Back from the Cloud")) { cloud.bringBack() })
+        } else if CloudHandoverCenter.isEnabled {
+            let handOver = ActionItem(L10n.text("Hand Over to the Cloud Now")) { cloud.handOver(reason: .manual) }
+            handOver.isEnabled = cloud.phase == .idle && !CloudHandoverCenter.candidates().isEmpty
+            menu.addItem(handOver)
+        }
+
         menu.addItem(.separator())
         let settings = ActionItem(L10n.text("Settings…"), action: openSettings)
         settings.keyEquivalent = ","

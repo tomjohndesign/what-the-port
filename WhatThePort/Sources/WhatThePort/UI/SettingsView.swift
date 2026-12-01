@@ -7,6 +7,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case cleanUp = "Clean up"
     case ports = "Ports & processes"
     case integrations = "Integrations"
+    case cloud = "Cloud"
     case about = "About"
 
     var id: String { rawValue }
@@ -18,6 +19,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .cleanUp: return DotGlyph(rows: ["....#", "...##", ".#.##", ".####", "#####"])
         case .ports: return DotGlyph(rows: ["####.", "#...#", "####.", "#....", "#...."])
         case .integrations: return .prompt
+        case .cloud: return .cloud
         case .about: return .question
         }
     }
@@ -50,6 +52,7 @@ struct SettingsView: View {
                 case .cleanUp: CleanUpPane()
                 case .ports: PortsPane(monitor: monitor)
                 case .integrations: IntegrationsPane()
+                case .cloud: CloudPane()
                 case .about: AboutPane()
                 }
             }

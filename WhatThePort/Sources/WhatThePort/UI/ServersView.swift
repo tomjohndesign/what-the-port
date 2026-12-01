@@ -45,6 +45,7 @@ struct ServersView: View {
                 rows
             }
             SectionDivider()
+            CloudStrip()
             footer
         }
         .onChange(of: hoveredRow != nil || focus != nil) { _, holding in

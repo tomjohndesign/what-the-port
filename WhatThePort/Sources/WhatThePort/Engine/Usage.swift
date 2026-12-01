@@ -22,6 +22,7 @@ enum Usage {
         case resumeSession = "resume-session"
         case vercelPreview = "vercel-preview"
         case pullRequest = "pull-request"
+        case cloudHandover = "cloud-handover"
     }
 
     private static let pendingKey = "usage.pending"
