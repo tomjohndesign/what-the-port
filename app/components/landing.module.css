@@ -1754,14 +1754,10 @@
 
 .brandSlot {
   position: absolute;
-  left: var(--screen-left, 32px);
-  right: var(--screen-right, 32px);
+  left: 50%;
   top: calc(var(--lid-top, 120px) / 2);
-  transform: translateY(-50%);
+  transform: translate(-50%, -50%);
   z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 /* Slightly smaller in the desk scene's top bar than on its own. */
@@ -1774,10 +1770,6 @@
 .brandSlot .brand svg {
   width: 24px;
   height: 24px;
-}
-
-.headerDownload {
-  box-shadow: 0 2px 14px #0000004d;
 }
 
 .brand {
@@ -1824,11 +1816,11 @@
   position: fixed;
   inset: auto 0 0;
   z-index: 5;
-  height: 168px;
+  height: 144px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 0 40px 22px;
+  padding: 0 40px 26px;
   background-image: linear-gradient(to bottom, #0b0d1200 0%, #0b0d12db 65%, #0b0d12f5 100%);
   font-size: 13px;
   line-height: 16px;
@@ -2244,10 +2236,10 @@
   color: #ffffffcc;
 }
 
-/* Vercel's trademark attribution, quiet under the footer row. */
-.footerLegal {
-  margin: 6px 0 0;
+/* Vercel's trademark attribution, small and quiet beside the mark it covers. */
+.trademark {
+  margin: 0;
   font-size: 11px;
   line-height: 14px;
-  color: #ebebf566;
+  color: #ebebf54d;
 }
