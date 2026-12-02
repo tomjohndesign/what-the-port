@@ -1,0 +1,259 @@
+import Foundation
+import Testing
+@testable import WhatThePort
+
+/// Everything in a hand-over except the providers' HTTP calls: finding live
+/// sessions, Git snapshots, the cloud scripts (run locally in bash with a
+/// stand-in `claude`), and bringing the work home.
+struct CloudHandoverTests {
+    @Test func encodesProjectFoldersLikeClaudeCode() {
+        #expect(ClaudeTranscripts.folderName(for: "/Users/tom/conductor/workspaces/what-the-port/muscat")
+                == "-Users-tom-conductor-workspaces-what-the-port-muscat")
+        #expect(ClaudeTranscripts.folderName(for: "/Users/a b/my_app.v2/@x") == "-Users-a-b-my-app-v2--x")
+        #expect(ClaudeTranscripts.folderName(for: "/Users/tom/Größe") == "-Users-tom-Gr--e")
+    }
+
+    @Test func readsLiveSessionFiles() throws {
+        let terminal: (pid_t, String) -> AgentHarness = { AgentHarness.classify(entrypoint: $1, executable: "/Users/tom/.local/bin/claude", parent: "/bin/zsh") }
+        let json = Data(#"{"pid":4242,"sessionId":"abc-123","cwd":"/Users/tom/app","status":"busy","entrypoint":"cli","kind":"interactive","name":"Fix login"}"#.utf8)
+        let session = try #require(LiveAgentSessions.parse(json, isAlive: { _ in true }, harness: terminal))
+        #expect(session == LiveClaudeSession(pid: 4242, sessionID: "abc-123", directory: "/Users/tom/app", busy: true, harness: .terminal, name: "Fix login"))
+
+        let idleApp = Data(#"{"pid":7,"sessionId":"x","cwd":"/a","status":"idle","entrypoint":"sdk-ts"}"#.utf8)
+        let parsed = try #require(LiveAgentSessions.parse(idleApp, isAlive: { _ in true }, harness: terminal))
+        #expect(!parsed.busy && parsed.harness == .other)
+
+        #expect(LiveAgentSessions.parse(json, isAlive: { _ in false }, harness: terminal) == nil)
+        #expect(LiveAgentSessions.parse(Data("{}".utf8), isAlive: { _ in true }, harness: terminal) == nil)
+    }
+
+    /// Process paths as seen on Tom's Mac on 2026-12-01.
+    @Test func tellsWhichAppRunsASession() {
+        let support = "/Users/tom/Library/Application Support/com.conductor.app"
+        #expect(AgentHarness.classify(entrypoint: "sdk-ts", executable: support + "/agent-binaries/claude/2.1.331/claude",
+                                      parent: support + "/bin/.internal/conductor-runtime") == .conductor)
+        #expect(AgentHarness.classify(entrypoint: "sdk-ts", executable: "", parent: support + "/bin/.internal/conductor-runtime") == .conductor)
+        #expect(AgentHarness.classify(entrypoint: "cli", executable: "/Users/tom/.local/bin/claude", parent: "/bin/zsh") == .terminal)
+        #expect(AgentHarness.classify(entrypoint: "sdk-ts", executable: "/Applications/Editor.app/claude", parent: "/Applications/Editor.app/Editor") == .other)
+        #expect(AgentHarness.terminal.canMove && AgentHarness.conductor.canMove && !AgentHarness.other.canMove)
+    }
+
+    /// The native installer's process is named after its version, so the path decides.
+    @Test func recognisesClaudeCodeByItsExecutable() {
+        #expect(LiveAgentSessions.isClaudeExecutable("/Users/tom/.local/share/claude/versions/2.1.333"))
+        #expect(LiveAgentSessions.isClaudeExecutable("/Users/tom/Library/Application Support/com.conductor.app/agent-binaries/claude/2.1.331/claude"))
+        #expect(LiveAgentSessions.isClaudeExecutable("/opt/homebrew/bin/node"))
+        #expect(!LiveAgentSessions.isClaudeExecutable("/usr/bin/python3"))
+        #expect(!LiveAgentSessions.isClaudeExecutable(""))
+    }
+
+    @Test func mergesOnlyTheCloudsNewTurns() throws {
+        let folder = try temporaryFolder()
+        let local = folder.appendingPathComponent("s.jsonl")
+        try Data("a\nb\n".utf8).write(to: local)
+        try TranscriptMerge.merge(cloud: Data("a\nb\nc\nd\n".utf8), originalBytes: 4, into: local)
+        #expect(try String(contentsOf: local, encoding: .utf8) == "a\nb\nc\nd\n")
+
+        // Something written on the Mac meanwhile stays, and the cloud's turns follow it.
+        try Data("a\nb\nmac".utf8).write(to: local)
+        try TranscriptMerge.merge(cloud: Data("a\nb\ncloud\n".utf8), originalBytes: 4, into: local)
+        #expect(try String(contentsOf: local, encoding: .utf8) == "a\nb\nmac\ncloud\n")
+
+        // Nothing new in the cloud: nothing changes.
+        #expect(try TranscriptMerge.merge(cloud: Data("a\n".utf8), originalBytes: 4, into: local) == 0)
+    }
+
+    @Test func snapshotsWithoutTouchingTheIndexAndLeavesIgnoredFilesBehind() throws {
+        let repo = try makeRepository()
+        try "changed\n".write(to: repo.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+        try "new\n".write(to: repo.appendingPathComponent("new.txt"), atomically: true, encoding: .utf8)
+        try "SECRET=1\n".write(to: repo.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
+        let before = Git.run(["status", "--porcelain"], in: repo.path).output
+
+        let root = try ProjectSnapshot.root(of: repo.path)
+        let snapshot = try ProjectSnapshot.take(root: root, id: "test1")
+        #expect(Git.run(["status", "--porcelain"], in: repo.path).output == before)
+        #expect(snapshot.branch == "main")
+        #expect(Git.run(["rev-parse", "--verify", "-q", snapshot.ref], in: root).output == snapshot.commit)
+
+        let unpacked = try temporaryFolder()
+        try Tar.extract(snapshot.archive(), into: unpacked)
+        #expect(try String(contentsOf: unpacked.appendingPathComponent("app.txt"), encoding: .utf8) == "changed\n")
+        #expect(FileManager.default.fileExists(atPath: unpacked.appendingPathComponent("new.txt").path))
+        #expect(!FileManager.default.fileExists(atPath: unpacked.appendingPathComponent(".env").path))
+
+        snapshot.release()
+        #expect(Git.run(["rev-parse", "--verify", "-q", snapshot.ref], in: root).status != 0)
+        #expect(throws: CloudError.self) { try ProjectSnapshot.root(of: unpacked.path) }
+    }
+
+    @Test func appliesTheCloudsChangesOrPutsThemOnABranch() throws {
+        // Untouched project: changes land in the working tree.
+        let repo = try makeRepository()
+        let snapshot = try ProjectSnapshot.take(root: ProjectSnapshot.root(of: repo.path), id: "t2")
+        let patch = try cloudPatch(from: snapshot) { folder in
+            try "from the cloud\n".write(to: folder.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+            try "added\n".write(to: folder.appendingPathComponent("cloud.txt"), atomically: true, encoding: .utf8)
+        }
+        #expect(try snapshot.apply(patch: patch, stamp: "20261130-2200") == .applied(files: 2))
+        #expect(try String(contentsOf: repo.appendingPathComponent("app.txt"), encoding: .utf8) == "from the cloud\n")
+        #expect(try String(contentsOf: repo.appendingPathComponent("cloud.txt"), encoding: .utf8) == "added\n")
+
+        // Edited on the Mac meanwhile: the working tree stays, the cloud's work goes on a branch.
+        let other = try makeRepository()
+        let second = try ProjectSnapshot.take(root: ProjectSnapshot.root(of: other.path), id: "t3")
+        let secondPatch = try cloudPatch(from: second) { folder in
+            try "from the cloud\n".write(to: folder.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+        }
+        try "edited on the Mac\n".write(to: other.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+        let outcome = try second.apply(patch: secondPatch, stamp: "20261130-2200")
+        #expect(outcome == .branch(name: "wtp/cloud-main-20261130-2200", files: 1))
+        #expect(try String(contentsOf: other.appendingPathComponent("app.txt"), encoding: .utf8) == "edited on the Mac\n")
+        #expect(Git.run(["show", "wtp/cloud-main-20261130-2200:app.txt"], in: other.path).output == "from the cloud")
+        // A second return the same minute gets its own branch.
+        #expect(try second.apply(patch: secondPatch, stamp: "20261130-2200") == .branch(name: "wtp/cloud-main-20261130-2200-2", files: 1))
+
+        let empty = try temporaryFolder().appendingPathComponent("empty.patch")
+        try Data().write(to: empty)
+        #expect(try second.apply(patch: empty, stamp: "x") == .unchanged)
+    }
+
+    @Test func branchNamesUseTheLastPartOfTheBranch() {
+        #expect(ProjectSnapshot.branchName(base: "tom/login-fix", stamp: "20261130-0900") == "wtp/cloud-login-fix-20261130-0900")
+        #expect(ProjectSnapshot.branchName(base: nil, stamp: "20261130-0900") == "wtp/cloud-20261130-0900")
+    }
+
+    /// The setup, run and collect scripts end to end, in bash on this Mac with
+    /// a temporary home, `sudo` refused and a stand-in `claude`.
+    @Test func cloudScriptsRoundTrip() throws {
+        let repo = try makeRepository(subfolder: "web")
+        let root = try ProjectSnapshot.root(of: repo.path)
+        let snapshot = try ProjectSnapshot.take(root: root, id: "rt")
+        let home = try temporaryFolder()
+        let session = "11111111-2222-3333-4444-555555555555"
+
+        // The bundle the Mac uploads, unpacked where setup expects it.
+        let inbox = URL(fileURLWithPath: CloudScripts.inbox("rt"))
+        try? FileManager.default.removeItem(at: inbox)
+        try FileManager.default.createDirectory(at: inbox.appendingPathComponent("claude/\(session)/subagents"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: inbox) }
+        try snapshot.archive().write(to: inbox.appendingPathComponent("project.tar.gz"))
+        let transcript = "{\"type\":\"user\"}\n"
+        try transcript.write(to: inbox.appendingPathComponent("claude/\(session).jsonl"), atomically: true, encoding: .utf8)
+        try "x".write(to: inbox.appendingPathComponent("claude/\(session)/subagents/a.jsonl"), atomically: true, encoding: .utf8)
+        try "token-value".write(to: inbox.appendingPathComponent("token"), atomically: true, encoding: .utf8)
+
+        // A stand-in Claude Code that checks its token, edits a file and adds a turn.
+        let bin = home.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let fake = """
+        #!/bin/bash
+        [ "$CLAUDE_CODE_OAUTH_TOKEN" = token-value ] || exit 9
+        [ "$IS_SANDBOX" = 1 ] || exit 8
+        echo "edited in the cloud" > app.txt
+        T=$(find "$HOME/.claude/projects" -name '\(session).jsonl' -print -quit)
+        echo '{"type":"assistant"}' >> "$T"
+        """
+        try fake.write(to: bin.appendingPathComponent("claude"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("claude").path)
+
+        // A copy left by an earlier hand-over in another folder must go, so resuming by id finds one.
+        let stale = home.appendingPathComponent(".claude/projects/-old-place")
+        try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
+        try "old".write(to: stale.appendingPathComponent("\(session).jsonl"), atomically: true, encoding: .utf8)
+
+        let setup = bash(CloudScripts.setup(handover: "rt", root: "/nonexistent-whattheport/projects/demo", branch: "main",
+                                            sessions: [(session, "web")]), home: home)
+        #expect(setup.status == 0, "\(setup.output)")
+        // The real path: the test's temporary folder is under /var, a symlink to /private/var.
+        let project = try #require(realpath(home.appendingPathComponent("whattheport/demo").path, nil).map { pointer in
+            defer { free(pointer) }
+            return String(cString: pointer)
+        })
+        #expect(project.hasPrefix("/private/"))
+        #expect(setup.output.split(separator: "\n").last.map(String.init) == project)
+        let folder = ClaudeTranscripts.folderName(for: project + "/web")
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session).jsonl").path))
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session)/subagents/a.jsonl").path))
+        #expect(!FileManager.default.fileExists(atPath: inbox.path))
+        #expect(!FileManager.default.fileExists(atPath: stale.appendingPathComponent("\(session).jsonl").path))
+
+        let run = bash(CloudScripts.run(handover: "rt", session: session, directory: project), home: home)
+        #expect(run.status == 0)
+        #expect(try String(contentsOf: home.appendingPathComponent(".whattheport/\(session).exit"), encoding: .utf8) == "0\n")
+
+        let collect = bash(CloudScripts.collect(handover: "rt", project: project, sessions: [session]), home: home)
+        #expect(collect.status == 0, "\(collect.output)")
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".whattheport/token-rt").path))
+        // The Mac's copy is the real one once it's collected.
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session).jsonl").path))
+        let archive = try Data(contentsOf: URL(fileURLWithPath: CloudScripts.outArchive("rt")))
+        try? FileManager.default.removeItem(atPath: CloudScripts.outArchive("rt"))
+
+        // Home again.
+        let back = try temporaryFolder()
+        try Tar.extract(archive, into: back)
+        #expect(try snapshot.apply(patch: back.appendingPathComponent("changes.patch"), stamp: "s") == .applied(files: 1))
+        #expect(try String(contentsOf: repo.deletingLastPathComponent().appendingPathComponent("app.txt"), encoding: .utf8) == "edited in the cloud\n")
+        let local = try temporaryFolder().appendingPathComponent("\(session).jsonl")
+        try transcript.write(to: local, atomically: true, encoding: .utf8)
+        try TranscriptMerge.merge(cloud: Data(contentsOf: back.appendingPathComponent("claude/\(session).jsonl")),
+                                  originalBytes: transcript.utf8.count, into: local)
+        #expect(try String(contentsOf: local, encoding: .utf8) == transcript + "{\"type\":\"assistant\"}\n")
+    }
+
+    // MARK: - Helpers
+
+    private func temporaryFolder() throws -> URL {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath()
+            .appendingPathComponent("wtp-cloud-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// A repository on `main` with app.txt committed and .env ignored. Returns
+    /// the repository, or `subfolder` inside it.
+    private func makeRepository(subfolder: String? = nil) throws -> URL {
+        let repo = try temporaryFolder()
+        _ = Git.run(["init", "-q", "-b", "main"], in: repo.path)
+        try "original\n".write(to: repo.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+        try ".env\n".write(to: repo.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
+        if let subfolder {
+            try FileManager.default.createDirectory(at: repo.appendingPathComponent(subfolder), withIntermediateDirectories: true)
+            try "page\n".write(to: repo.appendingPathComponent("\(subfolder)/index.html"), atomically: true, encoding: .utf8)
+        }
+        _ = Git.run(["add", "-A"], in: repo.path)
+        _ = Git.run(["commit", "-q", "-m", "first"], in: repo.path, environment: Git.identity)
+        return subfolder.map { repo.appendingPathComponent($0) } ?? repo
+    }
+
+    /// What the cloud would send back after `change` edits the snapshot.
+    private func cloudPatch(from snapshot: ProjectSnapshot, change: (URL) throws -> Void) throws -> URL {
+        let folder = try temporaryFolder()
+        try Tar.extract(snapshot.archive(), into: folder)
+        _ = Git.run(["init", "-q"], in: folder.path)
+        _ = Git.run(["add", "-A"], in: folder.path)
+        _ = Git.run(["commit", "-q", "-m", "base"], in: folder.path, environment: Git.identity)
+        try change(folder)
+        _ = Git.run(["add", "-A"], in: folder.path)
+        let diff = Git.runData(["diff", "--cached", "--binary", "HEAD"], in: folder.path)
+        let patch = try temporaryFolder().appendingPathComponent("changes.patch")
+        try diff.data.write(to: patch)
+        return patch
+    }
+
+    private func bash(_ script: String, home: URL) -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        // Refuse sudo, like a cloud computer that doesn't allow it.
+        process.arguments = ["-c", "sudo() { return 1; }\nexport -f sudo\n" + script]
+        process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try? process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+}

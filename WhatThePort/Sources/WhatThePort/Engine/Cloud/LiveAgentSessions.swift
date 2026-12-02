@@ -1,0 +1,109 @@
+import Darwin
+import Foundation
+
+/// The app that runs a Claude Code session, which decides how it comes back.
+enum AgentHarness: String, Codable {
+    /// A terminal window. It's reopened with `claude --resume`.
+    case terminal
+    /// Conductor runs `claude --resume=<id>` again when you next send a
+    /// message, and reads the conversation file then, cloud turns included.
+    case conductor
+    /// Another app driving Claude Code through its SDK. Left alone, since
+    /// it may restart the process or keep its own copy of the conversation.
+    case other
+
+    var canMove: Bool { self != .other }
+
+    /// From Claude Code's `entrypoint` and the paths of its executable and parent.
+    static func classify(entrypoint: String, executable: String, parent: String) -> AgentHarness {
+        if executable.contains("/com.conductor.app/") || parent.contains("/com.conductor.app/") { return .conductor }
+        return entrypoint == "cli" ? .terminal : .other
+    }
+}
+
+/// A Claude Code process running on this Mac right now.
+struct LiveClaudeSession: Equatable {
+    let pid: pid_t
+    let sessionID: String
+    let directory: String
+    let busy: Bool
+    let harness: AgentHarness
+    let name: String?
+}
+
+/// Reads `~/.claude/sessions/<pid>.json`, which each running Claude Code
+/// writes with its session id, folder and whether it's working (`busy`) or
+/// waiting for you (`idle`). The format isn't documented, so anything
+/// unexpected is skipped rather than guessed at.
+enum LiveAgentSessions {
+    static func claude(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [LiveClaudeSession] {
+        let folder = home.appendingPathComponent(".claude/sessions")
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
+        return files.filter { $0.pathExtension == "json" }.compactMap { url in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return parse(data, isAlive: isAlive, harness: { harness(of: $0, entrypoint: $1) })
+        }
+        .sorted { $0.pid < $1.pid }
+    }
+
+    static func parse(_ data: Data, isAlive: (pid_t) -> Bool,
+                      harness: (pid_t, String) -> AgentHarness) -> LiveClaudeSession? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pid = (object["pid"] as? NSNumber)?.int32Value,
+              let session = object["sessionId"] as? String, !session.isEmpty,
+              let cwd = object["cwd"] as? String, !cwd.isEmpty,
+              isAlive(pid) else { return nil }
+        return LiveClaudeSession(pid: pid, sessionID: session, directory: cwd,
+                                 busy: (object["status"] as? String) == "busy",
+                                 harness: harness(pid, object["entrypoint"] as? String ?? ""),
+                                 name: object["name"] as? String)
+    }
+
+    static func harness(of pid: pid_t, entrypoint: String) -> AgentHarness {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let parent = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? pid_t(info.pbi_ppid) : 0
+        return AgentHarness.classify(entrypoint: entrypoint, executable: path(of: pid), parent: parent > 1 ? path(of: parent) : "")
+    }
+
+    private static func path(of pid: pid_t) -> String {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return "" }
+        return String(cString: buffer)
+    }
+
+    /// The process exists and is Claude Code, not a reused pid. Checks the
+    /// executable's path, since the native installer names the process after
+    /// its version (`~/.local/share/claude/versions/2.1.333`).
+    static func isAlive(_ pid: pid_t) -> Bool {
+        guard pid > 0, kill(pid, 0) == 0 || errno == EPERM else { return false }
+        return isClaudeExecutable(path(of: pid))
+    }
+
+    static func isClaudeExecutable(_ path: String) -> Bool {
+        let lowered = path.lowercased()
+        let name = (lowered as NSString).lastPathComponent
+        return lowered.contains("claude") || name == "node" || name == "bun"
+    }
+}
+
+/// Where Claude Code keeps a conversation on disk.
+enum ClaudeTranscripts {
+    /// The project folder name: the working directory with every character
+    /// that isn't a letter or digit replaced by `-`.
+    static func folderName(for directory: String) -> String {
+        String(directory.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+    }
+
+    /// The transcript, found by id across every project folder, since long
+    /// paths are shortened with a hash we can't recompute.
+    static func transcript(for session: String, directory: String,
+                           home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+        let projects = home.appendingPathComponent(".claude/projects")
+        let direct = projects.appendingPathComponent(folderName(for: directory)).appendingPathComponent("\(session).jsonl")
+        if FileManager.default.fileExists(atPath: direct.path) { return direct }
+        guard let folders = try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil) else { return nil }
+        return folders.map { $0.appendingPathComponent("\(session).jsonl") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+}

@@ -50,6 +50,16 @@ enum Preferences {
     static let vercelPreviews = "integrations.vercelPreviews"
     static let githubPullRequests = "integrations.githubPullRequests"
 
+    // Cloud: move agent sessions to a cloud computer while the lid is shut.
+    static let cloudEnabled = "cloud.enabled"
+    static let cloudProvider = "cloud.provider"
+    static let cloudVercelTeam = "cloud.vercelTeam"
+    static let cloudVercelProject = "cloud.vercelProject"
+    /// Start as the lid passes 45° on Macs with a lid angle sensor.
+    static let cloudLidAngle = "cloud.lidAngle"
+    /// Open each session in the terminal again when it comes back.
+    static let cloudReopen = "cloud.reopen"
+
     enum IconStyle: String, CaseIterable {
         case colon, colonCount, count
         var label: String {
@@ -99,6 +109,11 @@ enum Preferences {
             // Both make network calls through `gh`, so they're opt-in.
             vercelPreviews: false,
             githubPullRequests: false,
+            // Sends code to the person's own cloud account, so it's opt-in.
+            cloudEnabled: false,
+            cloudProvider: CloudProviderKind.boat.rawValue,
+            cloudLidAngle: true,
+            cloudReopen: true,
         ])
     }
 

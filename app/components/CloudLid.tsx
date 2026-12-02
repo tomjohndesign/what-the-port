@@ -1,0 +1,167 @@
+'use client'
+
+import type { CSSProperties } from 'react'
+import styles from './landing.module.css'
+import { AppPopover, useDemo } from './App'
+import { SectionCopy } from './Copy'
+import { DotGrid } from './icons'
+import { CLOUD } from './sections'
+import type { Server } from './servers'
+
+// The Cloud section's scene: scrolling into it closes the laptop's lid and the
+// room's lights go down, then a ghost of the open lid rises from the hinge,
+// the virtual machine the sessions now work in. Scrolling on opens the lid
+// again. Everything here is in the room's 2560×1600 space, inside the scene,
+// and driven by CSS variables that Landing sets from the scroll position.
+
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
+const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
+
+/// How far each part of the effect has got, from the raw scroll progress.
+export function cloudPhases(progress: number) {
+  const enter = clamp((progress - (CLOUD - 0.7)) / 0.7, 0, 1)
+  const leave = clamp((CLOUD + 0.95 - progress) / 0.6, 0, 1)
+  const c = Math.min(enter, leave)
+  const fold = ease(clamp(c / 0.45, 0, 1))
+  const rise = ease(clamp((c - 0.58) / 0.2, 0, 1))
+  const fill = clamp((c - 0.76) / 0.24, 0, 1)
+  const edges = clamp((c - 0.45) / 0.2, 0, 1)
+  return {
+    fold,
+    closed: clamp((c - 0.38) / 0.1, 0, 1),
+    sleep: clamp((fold - 0.45) / 0.4, 0, 1),
+    dim: clamp((c - 0.05) / 0.5, 0, 1),
+    edges,
+    rise,
+    fill,
+    traced: clamp((rise - 0.9) / 0.1, 0, 1),
+    scan: fill > 0 && fill < 1 ? 1 : 0,
+    light: 0.25 * edges + 0.2 * rise + 0.55 * fill,
+  }
+}
+
+export type CloudPhases = ReturnType<typeof cloudPhases>
+
+/// The lid's place in the room (the `.lid` rule) and the closed laptop's outline.
+const LID = { x: 606, y: 190, width: 1346.8, height: 862.68, radius: 20 }
+const PERIMETER = 2 * (LID.width + LID.height) - (8 - 2 * Math.PI) * LID.radius
+const CLOSED_OUTLINE = 'M610 1048 L1950 1048 L1966 1071 L2089 1382 L2093 1410 L2066 1436 L494 1438 L466 1416 L463 1382 L596 1074 Z'
+const OUTLINE_LENGTH = 2 * 1340 + 2 * 350 + 1572 + 120
+// Half the bottom, a corner, the side, a corner and half the top.
+const HALF = LID.width + LID.height - 4 * LID.radius + Math.PI * LID.radius
+
+/// One half of the virtual lid's outline, from the middle of the hinge up one
+/// side to the middle of the top, so the two halves draw it upward.
+function half(side: 1 | -1) {
+  const { x, y, width, height, radius: r } = LID
+  const mid = x + width / 2, bottom = y + height, edge = side > 0 ? x + width : x
+  const sweep = side > 0 ? 0 : 1
+  return `M${mid} ${bottom} L${edge - side * r} ${bottom} A${r} ${r} 0 0 ${sweep} ${edge} ${bottom - r} L${edge} ${y + r} A${r} ${r} 0 0 ${sweep} ${edge - side * r} ${y} L${mid} ${y}`
+}
+
+const v = (name: keyof CloudPhases) => `var(--c-${name}, 0)`
+
+/// :6006 leaks in the demo; on the virtual machine both sessions are healthy and working.
+export function inTheCloud(servers: Server[]): Server[] {
+  return servers
+    .filter((server) => server.port === '3000' || server.port === '6006')
+    .map((server) =>
+      server.port === '6006'
+        ? {
+            ...server,
+            status: 'on',
+            memory: 640,
+            cpu: 8,
+            chart: 'steady',
+            spark: 'M0 12 L4 12.5 L8 11 L12 12 L16 10.5 L20 11 L24 10 L28 10.5 L32 9.5 L36 10 L40 9 L44 9.5',
+            context: { agent: 'claude', text: 'design system · up 2h' },
+            lines: (l) => ({ context: `design system · ${l.format('up %@', l.duration(160, true))}`, running: l.duration(160) }),
+            working: true,
+          }
+        : { ...server, working: true },
+    )
+}
+
+function VirtualScreen() {
+  const demo = useDemo(CLOUD)
+  return (
+    <div className={styles.screen} style={{ backgroundColor: 'transparent' }}>
+      <div className={styles.virtualCopy}>
+        <SectionCopy index={CLOUD} stars={null} />
+      </div>
+      <div className={styles.popoverShell} data-open>
+        <AppPopover demo={{ ...demo, running: inTheCloud(demo.running) }} cloud="working" />
+      </div>
+    </div>
+  )
+}
+
+/// Lights down, the closed laptop's glowing edges and logo, and the virtual lid.
+export function CloudScene() {
+  const { x, y, width, height, radius } = LID
+  return (
+    <div className={styles.cloudScene} aria-hidden>
+      <div className={styles.cloudDim} style={{ opacity: `calc(${v('dim')} * 0.84)` }} />
+      <div className={styles.cloudLight} style={{ opacity: v('light') }} />
+
+      {/* WhatThePort's logo on the closed lid, lying flat on it. */}
+      <div className={styles.lidLogo} style={{ opacity: v('edges') }}>
+        <DotGrid size={128} state="currentColor" />
+      </div>
+
+      {/* The virtual lid: faint glass, then its screen filling in from the hinge up. */}
+      <div className={styles.virtualLid} style={{ left: x, top: y, width, height, borderRadius: radius, ['--rise' as string]: v('rise') } as CSSProperties}>
+        <div className={styles.virtualScreen} style={{ clipPath: `inset(calc((1 - ${v('fill')}) * 100%) 0 0 0)` }}>
+          <VirtualScreen />
+        </div>
+        <div className={styles.virtualScan} style={{ top: `calc((1 - ${v('fill')}) * 100%)`, opacity: v('scan') }} />
+        <div className={styles.virtualLines} style={{ opacity: `calc(${v('rise')} * 0.45)` }} />
+      </div>
+
+      <svg className={styles.cloudLines} width={2560} height={1600} viewBox="0 0 2560 1600">
+        <defs>
+          <filter id="cloudGlow" x="-10%" y="-10%" width="120%" height="120%">
+            <feGaussianBlur stdDeviation="7" result="blur" />
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+        {/* The closed laptop's glowing edges, with light running round them. */}
+        <g style={{ opacity: v('edges') }} filter="url(#cloudGlow)">
+          <path d={CLOSED_OUTLINE} fill="none" stroke="rgb(205 218 255 / 0.6)" strokeWidth={2.2} strokeLinejoin="round" />
+          <path d={CLOSED_OUTLINE} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round"
+                style={{ strokeDasharray: `260 ${OUTLINE_LENGTH - 260}`, ['--length' as string]: `${OUTLINE_LENGTH}px` }} />
+        </g>
+        {/* The virtual lid's outline rising from the hinge, then a highlight running round it. */}
+        <g filter="url(#cloudGlow)">
+          {([1, -1] as const).map((side) => (
+            <path key={side} d={half(side)} fill="none" stroke="rgb(205 218 255 / 0.7)" strokeWidth={2.2} strokeLinecap="round"
+                  style={{ strokeDasharray: HALF, strokeDashoffset: `calc(${HALF}px * (1 - ${v('rise')}))` }} />
+          ))}
+          <rect x={x} y={y} width={width} height={height} rx={radius} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round"
+                style={{ opacity: v('traced'), strokeDasharray: `240 ${PERIMETER - 240}`, ['--length' as string]: `${PERIMETER}px` }} />
+          <rect x={x} y={y} width={width} height={height} rx={radius} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={2.4} strokeLinecap="round"
+                style={{ opacity: `calc(${v('traced')} * 0.6)`, strokeDasharray: `120 ${PERIMETER - 120}`, ['--length' as string]: `${PERIMETER}px`, animationDelay: '-2.2s' }} />
+        </g>
+      </svg>
+    </div>
+  )
+}
+
+/// Writes the phases onto the scene for the CSS above to read.
+export function applyCloudPhases(scene: HTMLElement, lid: HTMLElement | null, phases: CloudPhases) {
+  for (const [name, value] of Object.entries(phases)) scene.style.setProperty(`--c-${name}`, value.toFixed(4))
+  if (!lid) return
+  if (phases.fold > 0) {
+    // Folds forward on its hinge, then gives way to the flat closed lid drawn on the deck.
+    lid.style.transform = `rotateX(${(-84 * phases.fold).toFixed(2)}deg)`
+    lid.style.transformStyle = 'preserve-3d'
+    lid.style.opacity = (1 - phases.closed).toFixed(3)
+    scene.style.perspective = '2600px'
+    scene.style.perspectiveOrigin = '1280px 520px'
+  } else {
+    lid.style.transform = ''
+    lid.style.transformStyle = ''
+    lid.style.opacity = ''
+    scene.style.perspective = ''
+  }
+}

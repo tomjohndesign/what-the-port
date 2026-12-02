@@ -161,6 +161,33 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cleanup-\(Date().timeIntervalSince1970)", content: content, trigger: nil))
     }
 
+    /// Cloud: sessions left for the cloud as the lid closed.
+    func announceHandover(count: Int, provider: String) {
+        guard isAvailable else { return }
+        let content = UNMutableNotificationContent()
+        content.title = L10n.format("Claude Code moved to %@", provider)
+        content.body = L10n.format("Sessions working in the cloud: %d. Open the lid to bring them back.", count)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-handover", content: content, trigger: nil))
+    }
+
+    /// Cloud: a project's work came back as the lid opened.
+    func announceReturn(project: String, outcome: ProjectSnapshot.Outcome, inConductor: Bool) {
+        guard isAvailable else { return }
+        let content = UNMutableNotificationContent()
+        content.title = L10n.format("%@ is back from the cloud", project)
+        switch outcome {
+        case .unchanged:
+            content.body = L10n.text("No files changed.")
+        case .applied(let files):
+            content.body = L10n.format("Files changed: %d. They're in your project as uncommitted changes.", files)
+        case .branch(let name, let files):
+            content.body = L10n.format("You edited the project meanwhile, so the cloud's changes are on branch %1$@. Files changed: %2$d.", name, files)
+        }
+        // Conductor's chat doesn't show the cloud's turns, but Claude reads them when the chat continues.
+        if inConductor { content.body += " " + L10n.text("Send any message in Conductor to continue.") }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-return-\(project)", content: content, trigger: nil))
+    }
+
     /// Tells people who updated to 2.5 about `wtp`, once. New installs meet it in
     /// onboarding instead, and clicking opens Settings, where it's installed.
     func announceTUI() {

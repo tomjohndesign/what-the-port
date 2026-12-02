@@ -4,30 +4,15 @@ import {
   AppleIcon,
   ClaudeIcon,
   CodexIcon,
-  Colon,
-  type ColonState,
   ConductorIcon,
   GitHubIcon,
   PaneIcon,
   VercelIcon,
 } from './icons'
 import { track } from '@vercel/analytics'
-import { portColor } from './servers'
 import { DOWNLOAD_URL, GITHUB_URL } from './sections'
 
 // Marketing copy for each section. Shared by the laptop screen and the small-screen layout.
-
-function PortLabel({ port, colon, label }: { port: string; colon: ColonState; label: string }) {
-  return (
-    <div className={styles.portLabel}>
-      <Colon state={colon} color={portColor(port)} />
-      <span className={styles.portLabelPort} style={{ color: portColor(port) }}>
-        {port}
-      </span>
-      <span className={styles.portLabelName}>{label}</span>
-    </div>
-  )
-}
 
 export function Cta({ stars, location }: { stars: number | null; location: string }) {
   return (
@@ -85,7 +70,6 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
     case 1:
       return (
         <div className={styles.copy}>
-          <PortLabel port="3000" colon="on" label="Sessions" />
           <h2 className={styles.headline}>Knows which agent started it.</h2>
           <p className={styles.body}>
             Servers launched by Claude Code, Codex, Conductor or Pane link back to the session that started them, and the port shimmers while
@@ -105,7 +89,6 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
     case 2:
       return (
         <div className={styles.copy}>
-          <PortLabel port="6006" colon="amber" label="Leaks" />
           <h2 className={styles.headline}>Notices before your fans do.</h2>
           <p className={styles.body}>
             When a server passes 2 GB or grows 500 MB in ten minutes, the menu bar turns amber and you get one quiet
@@ -116,7 +99,6 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
     case 3:
       return (
         <div className={styles.copy}>
-          <PortLabel port="8000" colon="idle" label="Clean up" />
           <h2 className={styles.headline}>Stops the ones you forgot.</h2>
           <p className={styles.body}>
             Clean up selects servers from deleted worktrees or idle for hours. Tick the ones to go and WhatThePort stops
@@ -127,7 +109,6 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
     case 4:
       return (
         <div className={styles.copy}>
-          <PortLabel port="5173" colon="on" label="Terminal" />
           <h2 className={styles.headline}>WTP TUI</h2>
           <p className={styles.body}>
             Type <span className={styles.inlineMono}>wtp</span> for the same servers, details and Clean up in your
@@ -146,18 +127,28 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
     case 5:
       return (
         <div className={styles.copy}>
-          <PortLabel port="8080" colon="on" label="Translations" />
           <LanguageHeadline />
           <p className={styles.body}>
             English, German, French, Spanish, Simplified Chinese, Hebrew, Japanese and Ukrainian.
             Choose your language on the first onboarding screen or in Settings.
             Changes apply immediately, with right-to-left layouts for Hebrew.
           </p>
-          <p className={styles.body}>
-            Follows your Mac’s preferred languages by default. Project names, paths and commands stay as you wrote them.
-            The terminal interface stays in English.
-          </p>
           <a className={styles.github} href="/guides/change-app-language">About translations <span aria-hidden>↗</span></a>
+        </div>
+      )
+    case 6:
+      return (
+        <div className={styles.copy}>
+          {/* Vercel's own symbol file (vercel.com/geist/brands), never a drawn triangle. */}
+          <div className={styles.sandboxLabel}>
+            <img src="/brands/vercel-symbol-white.svg" alt="" width={16} height={14} />
+            <span>Vercel Sandboxes</span>
+          </div>
+          <h2 className={styles.headline}>Close the lid. Your agents keep working.</h2>
+          <p className={styles.body}>
+            Claude Code sessions working in a terminal or in Conductor move to a Vercel Sandbox in your own account while
+            your Mac sleeps. Open the lid and their work comes back, as uncommitted changes or on its own branch.
+          </p>
         </div>
       )
     default:

@@ -38,10 +38,30 @@ enum SnapshotRenderer {
             renderWindow(view, size: size, to: output.appendingPathComponent("\(name).png"))
         }
 
+        // The popover while Claude Code works in the cloud.
+        CloudHandoverCenter.shared.showSnapshotPreview()
+        let cloudView = snapshotPage(monitor: monitor, route: .servers, cleaning: false)
+            .frame(width: Theme.popoverWidth)
+            .background(Theme.popoverBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(20)
+            .background(Theme.snapshotBackground)
+            .environment(\.colorScheme, scheme)
+        renderWindow(cloudView, size: NSHostingView(rootView: cloudView).fittingSize, to: output.appendingPathComponent("servers-cloud.png"))
+
         for pane in SettingsPane.allCases {
             renderWindow(SettingsView(monitor: monitor, initialPane: pane), size: CGSize(width: 740, height: 560),
                          to: output.appendingPathComponent("settings-\(pane.id.lowercased().replacingOccurrences(of: " & ", with: "-").replacingOccurrences(of: " ", with: "-")).png"))
         }
+
+        // The whole Cloud pane, which is taller than the Settings window.
+        renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1000),
+                     to: output.appendingPathComponent("settings-cloud-full.png"))
+        let previewStore = UserDefaults(suiteName: "dev.whattheport.snapshot")!
+        let vercelPane = CloudPane(previewing: .vercel, store: previewStore).formStyle(.grouped).font(Theme.body).frame(width: 540)
+        // Waits for the pane to find the Vercel CLI and its account.
+        renderWindow(vercelPane, size: CGSize(width: 540, height: 1000), to: output.appendingPathComponent("settings-cloud-vercel.png"), settle: 8)
+        previewStore.removePersistentDomain(forName: "dev.whattheport.snapshot")
 
         for step in OnboardingStep.allCases {
             renderWindow(OnboardingView(monitor: monitor, step: step), size: CGSize(width: 480, height: 620),
@@ -147,14 +167,14 @@ enum SnapshotRenderer {
 
     /// AppKit-backed controls (toggles, pickers, forms) don't draw in
     /// ImageRenderer, so render them in a real off-screen window instead.
-    static func renderWindow<V: View>(_ view: V, size: CGSize, to url: URL) {
+    static func renderWindow<V: View>(_ view: V, size: CGSize, to url: URL, settle: TimeInterval = 0.5) {
         let host = NSHostingView(rootView: LocalizedView { view })
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         window.appearance = NSApp.effectiveAppearance
         window.contentView = host
         window.setFrameOrigin(CGPoint(x: -10_000, y: -10_000))
         window.orderFrontRegardless()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        RunLoop.current.run(until: Date().addingTimeInterval(settle))
         host.layoutSubtreeIfNeeded()
         defer { window.orderOut(nil) }
         // Capturing your own window doesn't need Screen Recording permission.

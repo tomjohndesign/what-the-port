@@ -6,11 +6,12 @@ import styles from './landing.module.css'
 import { AppPopover, useDemo } from './App'
 import { SectionCopy } from './Copy'
 import { DotMatrix } from './DotMatrix'
-import { DotGrid } from './icons'
+import { AppleIcon, DotGrid } from './icons'
 import { Screen } from './Screen'
-import { AUTHOR_URL, DOWNLOAD_URL, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
+import { AUTHOR_URL, CLOUD, DOWNLOAD_URL, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
 import { useHeadlineLanguage } from './LanguageHeadline'
 import { TerminalWindow } from './Terminal'
+import { CloudScene, applyCloudPhases, cloudPhases, inTheCloud } from './CloudLid'
 
 // Scene geometry, in the 2560×1600 space the room photos and laptop were composed in (Paper boards 22–26).
 const SCENE = { width: 2560, height: 1600 }
@@ -64,6 +65,7 @@ function DeskStage({ stars }: { stars: number | null }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HTMLDivElement>(null)
+  const lidRef = useRef<HTMLDivElement>(null)
   const roomRefs = useRef<(HTMLDivElement | null)[]>([])
   const [active, setActive] = useState(0)
 
@@ -98,12 +100,18 @@ function DeskStage({ stars }: { stars: number | null }) {
         room.style.opacity = (index <= base ? 1 : index === base + 1 ? moving : 0).toFixed(3)
       })
 
+      // The Cloud section closes the lid and raises the virtual one, on the raw scroll position.
+      applyCloudPhases(scene, lidRef.current, cloudPhases(progress))
+
       setActive(Math.round(progress))
     }
     const layout = () => {
       const view = camera(window.innerWidth, window.innerHeight)
       scene.style.transform = `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`
       stage.style.setProperty('--lid-top', `${view.y + LID_TOP * view.scale}px`)
+      // The top bar lines up with the laptop screen's edges.
+      stage.style.setProperty('--screen-left', `${view.x + SCREEN.x * view.scale}px`)
+      stage.style.setProperty('--screen-right', `${window.innerWidth - (view.x + (SCREEN.x + SCREEN.width) * view.scale)}px`)
       scene.dataset.ready = 'true'
       update()
     }
@@ -158,16 +166,26 @@ function DeskStage({ stars }: { stars: number | null }) {
           ))}
           <div className={styles.contactShadow} />
           <div className={styles.laptopBase} />
-          <div className={styles.lid}>
-            <div className={styles.screenMask}>
-              <Screen active={active} stars={stars} onNavigate={navigate} />
+          <div className={styles.closedLid} />
+          <div ref={lidRef} className={styles.lid}>
+            <div className={styles.lidFace}>
+              <div className={styles.screenMask}>
+                <Screen active={active} stars={stars} onNavigate={navigate} />
+              </div>
+              <div className={styles.lidSleep} />
+              <div className={styles.camera} />
+              <div className={styles.glare} />
             </div>
-            <div className={styles.camera} />
-            <div className={styles.glare} />
+            <div className={styles.lidBack} />
           </div>
+          <CloudScene />
         </div>
         <div className={styles.brandSlot}>
           <Brand dark={SECTIONS[active].logo === 'dark'} />
+          <a className={`${styles.download} ${styles.headerDownload}`} href={DOWNLOAD_URL} download onClick={() => track('Download', { location: 'header' })}>
+            <AppleIcon />
+            Download
+          </a>
         </div>
       </div>
     </div>
@@ -179,7 +197,11 @@ function StandalonePopover({ section, zoom }: { section: number; zoom: number })
   const language = useHeadlineLanguage()
   return (
     <div style={{ zoom }}>
-      <AppPopover demo={demo} language={section === TRANSLATIONS ? language : 'en'} />
+      {section === CLOUD ? (
+        <AppPopover demo={{ ...demo, running: inTheCloud(demo.running) }} cloud="working" />
+      ) : (
+        <AppPopover demo={demo} language={section === TRANSLATIONS ? language : 'en'} />
+      )}
     </div>
   )
 }
