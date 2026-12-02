@@ -13,7 +13,8 @@ export const SECTIONS = [
   { id: 'clean-up', menu: 'Clean up', scene: 'coworking', logo: 'light' },
   { id: 'terminal', menu: 'Terminal', scene: 'tech-office', logo: 'light' },
   { id: 'translations', menu: 'Languages', scene: 'japanese-cafe', wallpaper: 'coffee-shop', logo: 'light' },
-  { id: 'cloud', menu: 'Cloud', scene: 'home-office', logo: 'light' },
+  // Cloud shares the Download section's room, so leaving it only lifts the lights.
+  { id: 'cloud', menu: 'Cloud', scene: 'corporate-office', logo: 'light' },
   { id: 'get-it', menu: 'Download', scene: 'corporate-office', logo: 'light' },
 ] as const
 

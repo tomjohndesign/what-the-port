@@ -16,6 +16,8 @@ import type { Server } from './servers'
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
+// How far the lid folds forward, in degrees, before the flat closed lid takes over.
+const FOLDED = 84
 
 /// How far each part of the effect has got, from the raw scroll progress.
 export function cloudPhases(progress: number) {
@@ -23,9 +25,12 @@ export function cloudPhases(progress: number) {
   const leave = clamp((CLOUD + 0.95 - progress) / 0.6, 0, 1)
   const c = Math.min(enter, leave)
   const fold = ease(clamp(c / 0.45, 0, 1))
-  const rise = ease(clamp((c - 0.58) / 0.2, 0, 1))
-  // The virtual screen fades in once the lid's outline has risen, and out as it folds away.
-  const fill = ease(clamp((c - 0.76) / 0.24, 0, 1))
+  // The virtual screen takes the real one's place as it goes: it fades in once the
+  // lid folds past 45°, and on the way out fades as the lid comes back up through 45°.
+  const angle = FOLDED * fold
+  const fill = ease(clamp((angle - 45) / (FOLDED - 45), 0, 1))
+  // Its outline draws up from the hinge alongside.
+  const rise = ease(clamp((c - 0.25) / 0.3, 0, 1))
   const edges = clamp((c - 0.45) / 0.2, 0, 1)
   return {
     fold,
@@ -159,7 +164,7 @@ export function applyCloudPhases(scene: HTMLElement, lid: HTMLElement | null, ph
   if (!lid) return
   if (phases.fold > 0) {
     // Folds forward on its hinge, then gives way to the flat closed lid drawn on the deck.
-    lid.style.transform = `rotateX(${(-84 * phases.fold).toFixed(2)}deg)`
+    lid.style.transform = `rotateX(${(-FOLDED * phases.fold).toFixed(2)}deg)`
     lid.style.transformStyle = 'preserve-3d'
     lid.style.opacity = (1 - phases.closed).toFixed(3)
     scene.style.perspective = '2600px'
