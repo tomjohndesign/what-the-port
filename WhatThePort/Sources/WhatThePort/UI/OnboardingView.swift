@@ -52,12 +52,13 @@ struct OnboardingView: View {
     @AppStorage(Preferences.announcedTUI) private var announcedTUI = false
     @AppStorage(Preferences.thresholdGB) private var thresholdGB = 2.0
     @AppStorage(Preferences.cleanUpIdleHours) private var idleHours = 4
-    @State private var heroGlyph: DotGlyph = .colon
+    /// Set by snapshots, which render before the step's glyph animates in.
+    @State var heroGlyph: DotGlyph = .colon
     @State private var command = CommandLineTool.state
     @State private var commandError: String?
     @AppStorage(Preferences.cloudEnabled) private var cloudEnabled = false
     @State private var cloudCLI: CloudSetup.VercelCLI = .checking
-    @State private var cloudToken = false
+    @State private var cloudToken = CloudKeychain.has(.claude)
 
     var body: some View {
         VStack(spacing: 0) {
