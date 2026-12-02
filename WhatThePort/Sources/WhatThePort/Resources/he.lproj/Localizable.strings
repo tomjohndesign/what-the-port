@@ -365,6 +365,8 @@
 "Optional" = "אופציונלי";
 "Project" = "פרויקט";
 "Provider" = "ספק";
+"Play a sound" = "השמעת צליל";
+"A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too." = "צליל כש-Claude עובר לענן וכשהעבודה שלו חוזרת. משטח מגע שנוגעים בו גם רוטט.";
 "Reopen sessions in the terminal when they come back" = "לפתוח מחדש את הסשנים בטרמינל כשהם חוזרים";
 "Reopen the sessions on the Mac as they were before they left" = "לפתוח מחדש את הסשנים ב־Mac כפי שהיו לפני שעזבו";
 "Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back." = "יש להריץ ⁦claude setup-token⁩ בטרמינל ולהדביק כאן את האסימון. הוא משתמש במינוי Claude שלך, נשמר במחזיק המפתחות, נשלח לענן רק בזמן העברה ונמחק שם כשהעבודה חוזרת.";

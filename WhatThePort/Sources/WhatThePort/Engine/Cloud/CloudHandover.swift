@@ -145,6 +145,7 @@ final class CloudHandoverCenter: ObservableObject {
         }
         phase = .leaving
         problem = nil
+        CloudCue.play(.leaving)
         // macOS lets the app run while it holds this, then sleeps once it's released.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving agent sessions to the cloud")
         if let completion { waiters.append(completion) }
@@ -325,6 +326,7 @@ final class CloudHandoverCenter: ObservableObject {
     private func performReturn() async {
         let credentials = CloudCredentials.load()
         var usedMachines: [CloudMachine] = []
+        var cameBack = false
         for var handover in handovers {
             guard let machine = handover.machine, let remoteRoot = handover.remoteRoot else {
                 // It never reached the cloud: the Mac's copy is still the real one.
@@ -345,6 +347,8 @@ final class CloudHandoverCenter: ObservableObject {
                 let outcome = try await Task.detached { [handover] in try Self.bringHome(handover, archive: archive) }.value
                 if !usedMachines.contains(awake) { usedMachines.append(awake) }
                 drop(handover, reopen: true)
+                if !cameBack { CloudCue.play(.back) }
+                cameBack = true
                 AlertCenter.shared.announceReturn(project: handover.projectName, outcome: outcome,
                                                   inConductor: handover.sessions.contains { $0.harness == .conductor })
             } catch {

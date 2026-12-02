@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import WhatThePort
 
@@ -255,5 +255,13 @@ struct CloudHandoverTests {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    @Test func bothChimesAreBundledAndPlayable() throws {
+        for kind in CloudCue.Kind.allCases {
+            let url = try #require(kind.url, "\(kind.rawValue).wav is missing from the bundle")
+            let sound = try #require(NSSound(contentsOf: url, byReference: true))
+            #expect(sound.duration > 0.5 && sound.duration < 2)
+        }
     }
 }

@@ -365,6 +365,8 @@
 "Optional" = "Optional";
 "Project" = "Project";
 "Provider" = "Provider";
+"Play a sound" = "Play a sound";
+"A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too." = "A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too.";
 "Reopen sessions in the terminal when they come back" = "Reopen sessions in the terminal when they come back";
 "Reopen the sessions on the Mac as they were before they left" = "Reopen the sessions on the Mac as they were before they left";
 "Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back." = "Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back.";

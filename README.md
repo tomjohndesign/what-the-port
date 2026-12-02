@@ -114,7 +114,7 @@ Open Settings from the gear in the popover (⌘,):
 - **Clean up** - Off / Ask / Automatic, what counts as idle or stale, protected processes, force-quit delay
 - **Ports & processes** - Port range and which processes count as dev servers
 - **Integrations** - Claude Code, Codex, Conductor and Pane session links, branch names and prefixes, containers, Vercel previews and pull requests
-- **Cloud** - Move Claude Code to the cloud when the lid closes: the provider (boat, with its API key, or Vercel Sandbox, through the Vercel CLI you're signed in to, or a token on Macs without it), a Claude Code token from `claude setup-token`, whether to start as the lid passes 45°, and Hand over now
+- **Cloud** - Move Claude Code to the cloud when the lid closes: the provider (boat, with its API key, or Vercel Sandbox, through the Vercel CLI you're signed in to, or a token on Macs without it), a Claude Code token from `claude setup-token`, whether to start as the lid passes 45°, whether to play a chime as the work leaves and comes back (a trackpad you're touching taps too), and Hand over now
 - **About** - Version, update controls, bug reports or feature requests as GitHub issues with your app and macOS versions filled in, a tip jar and a share link. Once a month, a notification asks for a tip or a share. Tipping turns it off, and so does **Monthly tip reminder**.
 
 ## How It Works

@@ -59,6 +59,8 @@ enum Preferences {
     static let cloudLidAngle = "cloud.lidAngle"
     /// Open each session in the terminal again when it comes back.
     static let cloudReopen = "cloud.reopen"
+    /// A chime (and a trackpad tap) as work leaves and comes back.
+    static let cloudSound = "cloud.sound"
 
     enum IconStyle: String, CaseIterable {
         case colon, colonCount, count
@@ -114,6 +116,7 @@ enum Preferences {
             cloudProvider: CloudProviderKind.boat.rawValue,
             cloudLidAngle: true,
             cloudReopen: true,
+            cloudSound: true,
         ])
     }
 
