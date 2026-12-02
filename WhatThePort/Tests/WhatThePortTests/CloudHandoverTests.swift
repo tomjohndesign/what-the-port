@@ -283,4 +283,11 @@ struct CloudHandoverTests {
         let parsed = try #require(LiveAgentSessions.parse(json, isAlive: { _ in true }, harness: { _, _ in .terminal }))
         #expect(parsed.statusSince == Date(timeIntervalSince1970: 1796229865.421))
     }
+
+    @Test func onlyAClaudeTokenIsSaved() {
+        #expect(CloudSetup.isClaudeToken("sk-ant-oat01-AbCdEf_123-xyzXYZ0987654321abcdef"))
+        #expect(!CloudSetup.isClaudeToken(""))
+        #expect(!CloudSetup.isClaudeToken("not-a-token"))
+        #expect(!CloudSetup.isClaudeToken("sk-ant-oat01-has a space in it somewhere"))
+    }
 }

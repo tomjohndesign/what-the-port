@@ -170,6 +170,15 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-handover", content: content, trigger: nil))
     }
 
+    /// Cloud: the lid closed on working sessions, but setup isn't finished.
+    func announceHandoverBlocked(_ reason: String) {
+        guard isAvailable else { return }
+        let content = UNMutableNotificationContent()
+        content.title = L10n.text("Claude Code stayed on your Mac")
+        content.body = reason
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-blocked", content: content, trigger: nil))
+    }
+
     /// Cloud: a project's work came back as the lid opened.
     func announceReturn(project: String, outcome: ProjectSnapshot.Outcome, inConductor: Bool) {
         guard isAvailable else { return }

@@ -95,10 +95,11 @@ struct VercelCLI {
     nonisolated(unsafe) private static var cached: (cli: VercelCLI?, checkedAt: Date)?
 
     /// The CLI if it's installed, looked up at most once a minute.
-    static func find() -> VercelCLI? {
+    static func find(fresh: Bool = false) -> VercelCLI? {
         lock.lock()
         defer { lock.unlock() }
-        if let cached, Date().timeIntervalSince(cached.checkedAt) < 60 { return cached.cli }
+        // `fresh` notices an install that just finished in the terminal.
+        if !fresh, let cached, Date().timeIntervalSince(cached.checkedAt) < 60 { return cached.cli }
         let cli = lookUp()
         cached = (cli, Date())
         return cli

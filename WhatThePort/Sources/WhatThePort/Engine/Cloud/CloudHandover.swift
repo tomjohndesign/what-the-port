@@ -54,6 +54,9 @@ final class CloudHandoverCenter: ObservableObject {
     @Published private(set) var step: Step?
     /// The last thing that went wrong, shown in Settings and the popover.
     @Published private(set) var problem: String?
+    /// Set while Settings → Cloud rehearses closing the lid: the lid does
+    /// nothing real, so trying it out never moves a session.
+    @Published var rehearsing = false
 
     private let lid = LidMonitor()
     private var machines: [String: CloudMachine] = [:]
@@ -82,12 +85,18 @@ final class CloudHandoverCenter: ObservableObject {
             handovers = saved.handovers
         }
         phase = handovers.contains { $0.state == .inCloud || $0.state == .leaving } ? .inCloud : .idle
-        lid.onClosing = { [weak self] in self?.handOver(reason: .lidClosing) }
+        lid.onClosing = { [weak self] in
+            guard let self, !self.rehearsing else { return }
+            self.handOver(reason: .lidClosing)
+        }
         lid.onSleep = { [weak self] done in
-            guard let self else { return done() }
+            guard let self, !self.rehearsing else { return done() }
             self.handOver(reason: .sleeping, completion: done)
         }
-        lid.onOpened = { [weak self] in self?.bringBack() }
+        lid.onOpened = { [weak self] in
+            guard let self, !self.rehearsing else { return }
+            self.bringBack()
+        }
     }
 
     // MARK: - Settings
@@ -140,6 +149,8 @@ final class CloudHandoverCenter: ObservableObject {
         guard !sessions.isEmpty else { completion?(); return }
         if let missing = Self.missingSetup() {
             problem = missing
+            // The lid is closing, so Settings isn't on screen: say why nothing moved.
+            if reason != .manual { AlertCenter.shared.announceHandoverBlocked(missing) }
             completion?()
             return
         }

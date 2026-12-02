@@ -5,6 +5,8 @@ enum Main {
     @MainActor static func main() {
         // Run as `wtp` (a symlink to this binary) or with --tui for the terminal UI.
         if TerminalCommand.isRequested { TerminalCommand.run() }
+        // Settings → Cloud → Get token pipes the new token in here.
+        if CommandLine.arguments.contains("--save-claude-token") { CloudSetup.saveClaudeTokenFromStandardInput() }
         WhatThePortApp.main()
     }
 }

@@ -55,7 +55,7 @@ enum SnapshotRenderer {
         }
 
         // The whole Cloud pane, which is taller than the Settings window.
-        renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1000),
+        renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1400),
                      to: output.appendingPathComponent("settings-cloud-full.png"))
         let previewStore = UserDefaults(suiteName: "dev.whattheport.snapshot")!
         let vercelPane = CloudPane(previewing: .boat, store: previewStore).formStyle(.grouped).font(Theme.body).frame(width: 540)
@@ -140,6 +140,9 @@ enum SnapshotRenderer {
                          size: CGSize(width: 480, height: 620),
                          to: output.appendingPathComponent("\(name).png"))
         }
+        // The cloud step, with this Mac's real Vercel CLI and token state (read only).
+        renderWindow(OnboardingView(monitor: monitor, step: .cloud, heroGlyph: .cloud), size: CGSize(width: 480, height: 620),
+                     to: output.appendingPathComponent("cloud.png"))
         // What people updating from before usage sharing see.
         renderWindow(OnboardingView(monitor: monitor, step: .usage, usageOnly: true), size: CGSize(width: 480, height: 620),
                      to: output.appendingPathComponent("usage-after-update.png"))

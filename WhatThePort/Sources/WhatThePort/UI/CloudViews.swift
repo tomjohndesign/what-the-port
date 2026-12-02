@@ -76,16 +76,18 @@ struct CloudPane: View {
     @AppStorage(Preferences.cloudVercelTeam) private var vercelTeam = ""
     @AppStorage(Preferences.cloudVercelProject) private var vercelProject = ""
     @AppStorage(Preferences.cloudLidAngle) private var lidAngle = true
+    @AppStorage(Preferences.cloudClosingAngle) private var closingAngle = LidMonitor.defaultClosingAngle
     @AppStorage(Preferences.cloudReopen) private var reopen = true
     @AppStorage(Preferences.cloudSound) private var sound = true
     @ObservedObject private var center = CloudHandoverCenter.shared
 
     @State private var boatKey = ""
     @State private var vercelToken = ""
-    @State private var claudeToken = ""
     @State private var test: TestState = .idle
     @State private var candidates: [LiveClaudeSession] = []
     @State private var vercelCLI: VercelCLIState = .checking
+    @State private var hasClaudeToken = false
+    @State private var hasProviderKey = false
 
     init() {}
 
@@ -113,6 +115,39 @@ struct CloudPane: View {
                 }
             }
 
+            // Without every step, closing the lid does nothing, so each one shows where it stands.
+            Section {
+                ForEach(setupSteps) { step in
+                    HStack(spacing: 12) {
+                        SetupStatus(state: step.state)
+                        SettingLabel(step.title, caption: step.detail)
+                        Spacer(minLength: 8)
+                        if let action = step.action {
+                            Button(action.label) { CloudSetup.run(action) }
+                                .help(L10n.text("Opens your terminal to do this step"))
+                        }
+                    }
+                }
+                Text(setupSummary)
+                    .foregroundStyle(setupSteps.contains { $0.state == .needed } ? Theme.amber : Color.secondary)
+            } header: {
+                Text(L10n.text("Setup"))
+            } footer: {
+                Text(L10n.text("Each button opens your terminal and does the step. You only approve the sign-in in your browser."))
+                    .font(Theme.caption).foregroundStyle(.secondary)
+            }
+
+            if LidAngleSensor.isPresent {
+                Section {
+                    LidTryItView(threshold: $closingAngle)
+                } header: {
+                    Text(L10n.text("Try it"))
+                } footer: {
+                    Text(L10n.text("A rehearsal plays the chimes where the hand-over would start and where the work would come back. While it runs, closing the lid moves nothing."))
+                        .font(Theme.caption).foregroundStyle(.secondary)
+                }
+            }
+
             Section {
                 Picker(L10n.text("Cloud computer"), selection: $provider) {
                     ForEach(CloudProviderKind.allCases) { Text($0.name).tag($0.rawValue) }
@@ -120,19 +155,12 @@ struct CloudPane: View {
                 switch kind {
                 case .boat:
                     SecureField(L10n.text("API key"), text: $boatKey, prompt: Text("boat_…"))
-                        .onChange(of: boatKey) { _, value in CloudKeychain.save(value, for: .boat); test = .idle }
+                        .onChange(of: boatKey) { _, value in CloudKeychain.save(value, for: .boat); test = .idle; refreshKeys() }
                 case .vercel:
-                    LabeledContent(L10n.text("Vercel CLI")) {
-                        switch vercelCLI {
-                        case .checking: DotSpinner(size: 12, color: Theme.text2)
-                        case .signedIn(let user): Text(L10n.format("Signed in as %@", user)).foregroundStyle(.secondary)
-                        case .signedOut: Text(L10n.text("Run vercel login in a terminal.")).foregroundStyle(Theme.amber)
-                        case .notInstalled: Text(L10n.text("Not installed")).foregroundStyle(.secondary)
-                        }
-                    }
+                    // The Setup list above shows the CLI; without it, a token, project and team stand in.
                     if vercelCLI == .notInstalled {
                         SecureField(L10n.text("Access token"), text: $vercelToken)
-                            .onChange(of: vercelToken) { _, value in CloudKeychain.save(value, for: .vercel); test = .idle }
+                            .onChange(of: vercelToken) { _, value in CloudKeychain.save(value, for: .vercel); test = .idle; refreshKeys() }
                         TextField(L10n.text("Project"), text: $vercelProject, prompt: Text(L10n.text("Name or ID")))
                         TextField(L10n.text("Team"), text: $vercelTeam, prompt: Text(L10n.text("Optional")))
                     }
@@ -167,22 +195,35 @@ struct CloudPane: View {
             }
 
             Section {
-                SecureField(L10n.text("Token"), text: $claudeToken, prompt: Text("sk-ant-oat…"))
-                    .onChange(of: claudeToken) { _, value in CloudKeychain.save(value, for: .claude) }
+                // `claude setup-token` makes it; Get token runs that and saves the result, so nothing is pasted.
+                LabeledContent(L10n.text("Token")) {
+                    HStack(spacing: 8) {
+                        Text(hasClaudeToken ? L10n.text("Saved in the Keychain") : L10n.text("None yet")).foregroundStyle(.secondary)
+                        Button(hasClaudeToken ? L10n.text("Replace") : L10n.text("Get token")) { CloudSetup.run(.getClaudeToken) }
+                        if hasClaudeToken {
+                            Button(L10n.text("Remove")) {
+                                CloudKeychain.save("", for: .claude)
+                                refreshKeys()
+                            }
+                        }
+                    }
+                }
             } header: {
                 Text("Claude Code")
             } footer: {
-                Text(L10n.text("Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back."))
+                Text(L10n.text("Get token runs claude setup-token in your terminal and saves the token it makes. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back."))
                     .font(Theme.caption).foregroundStyle(.secondary)
             }
 
             Section(L10n.text("When the lid closes")) {
                 Toggle(isOn: $lidAngle) {
-                    SettingLabel(L10n.text("Start as the lid passes 45°"),
-                                 caption: center.hasAngleSensor || !enabled
+                    SettingLabel(L10n.text("Start as the lid closes"),
+                                 caption: LidAngleSensor.isPresent
                                     ? L10n.text("Gives the hand-over a head start before the Mac sleeps")
                                     : L10n.text("This Mac has no lid angle sensor, so the hand-over starts as it goes to sleep"))
                 }
+                .disabled(!LidAngleSensor.isPresent)
+
                 Toggle(isOn: $sound) {
                     SettingLabel(L10n.text("Play a sound"),
                                  caption: L10n.text("A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too."))
@@ -234,24 +275,57 @@ struct CloudPane: View {
         .onAppear {
             boatKey = CloudKeychain.read(.boat) ?? ""
             vercelToken = CloudKeychain.read(.vercel) ?? ""
-            claudeToken = CloudKeychain.read(.claude) ?? ""
             candidates = CloudHandoverCenter.candidates()
+            refreshKeys()
         }
         .onChange(of: enabled) { _, _ in center.applySettings() }
         .onChange(of: lidAngle) { _, _ in center.applySettings() }
-        .onChange(of: provider) { _, _ in test = .idle }
+        .onChange(of: closingAngle) { _, _ in center.applySettings() }
+        .onChange(of: provider) { _, _ in test = .idle; refreshKeys() }
         .task { await checkVercelCLI() }
         .task {
             // Keep "Working now" current while the pane is open.
+            var tick = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 candidates = CloudHandoverCenter.candidates()
+                refreshKeys()
+                // Notice `vercel login` or an install done while the pane is open.
+                tick += 1
+                if kind == .vercel, tick % 5 == 0, vercelCLI != .checking, !isSignedIn { await checkVercelCLI() }
             }
         }
     }
 
+    private var isSignedIn: Bool { if case .signedIn = vercelCLI { return true }; return false }
+
+    private var setupSteps: [CloudSetupStep] {
+        let cli: CloudSetup.VercelCLI
+        switch vercelCLI {
+        case .checking: cli = .checking
+        case .signedIn(let user): cli = .signedIn(user)
+        case .signedOut: cli = .signedOut
+        case .notInstalled: cli = .notInstalled
+        }
+        return CloudSetup.steps(provider: kind, vercelCLI: cli, hasProviderKey: hasProviderKey, hasClaudeToken: hasClaudeToken,
+                                closingAngle: lidAngle && LidAngleSensor.isPresent ? closingAngle : nil,
+                                hasExternalDisplay: LidMonitor.hasExternalDisplay)
+    }
+
+    private var setupSummary: String {
+        let left = setupSteps.filter { $0.state == .needed }.count
+        if left > 0 { return L10n.format("Steps left: %d", left) }
+        if setupSteps.contains(where: { $0.state == .checking }) { return L10n.text("Checking…") }
+        return enabled ? L10n.text("Ready. Close the lid while Claude Code is working.") : L10n.text("Ready. Turn it on above.")
+    }
+
+    private func refreshKeys() {
+        hasClaudeToken = CloudKeychain.has(.claude)
+        hasProviderKey = CloudKeychain.has(kind == .boat ? .boat : .vercel)
+    }
+
     private func checkVercelCLI() async {
-        guard let cli = await Task.detached(operation: { VercelCLI.find() }).value else {
+        guard let cli = await Task.detached(operation: { VercelCLI.find(fresh: true) }).value else {
             vercelCLI = .notInstalled
             return
         }
@@ -269,5 +343,23 @@ struct CloudPane: View {
                 test = .failed(error.localizedDescription)
             }
         }
+    }
+}
+
+/// A setup step's state: the dot checkmark from onboarding when it's ready,
+/// amber dots when it needs you, outlined dots for a note, a spinner while checking.
+private struct SetupStatus: View {
+    let state: CloudSetupStep.State
+
+    var body: some View {
+        Group {
+            switch state {
+            case .ready: OnboardingStatusMark(state: .success(""))
+            case .needed: ColonStatus(status: .attention, color: Theme.amber, dot: 5, gap: 4)
+            case .note: ColonStatus(status: .idle, color: Theme.text3, dot: 5, gap: 4)
+            case .checking: DotSpinner(size: 14, color: Theme.text2)
+            }
+        }
+        .frame(width: 20)
     }
 }
