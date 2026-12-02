@@ -42,13 +42,20 @@ export function cloudPhases(progress: number) {
 
 export type CloudPhases = ReturnType<typeof cloudPhases>
 
-/// The lid's place in the room (the `.lid` rule) and the closed laptop's outline.
-const LID = { x: 606, y: 190, width: 1346.8, height: 862.68, radius: 20 }
-const PERIMETER = 2 * (LID.width + LID.height) - (8 - 2 * Math.PI) * LID.radius
+/// The virtual lid: the real lid's place in the room, trimmed to sit exactly
+/// on the closed laptop's top edge (y 1048, x 610 to 1950), with square
+/// bottom corners so that edge cuts it off cleanly.
+const LID = { x: 610, y: 190, width: 1340, height: 858, radius: 20 }
+// Round top corners, square bottom ones.
+const PERIMETER = 2 * (LID.width + LID.height) - (4 - Math.PI) * LID.radius
+const LID_OUTLINE = (() => {
+  const { x, y, width: w, height: h, radius: r } = LID
+  return `M${x + r} ${y} H${x + w - r} A${r} ${r} 0 0 1 ${x + w} ${y + r} V${y + h} H${x} V${y + r} A${r} ${r} 0 0 1 ${x + r} ${y} Z`
+})()
 const CLOSED_OUTLINE = 'M610 1048 L1950 1048 L1966 1071 L2089 1382 L2093 1410 L2066 1436 L494 1438 L466 1416 L463 1382 L596 1074 Z'
 const OUTLINE_LENGTH = 2 * 1340 + 2 * 350 + 1572 + 120
-// Half the bottom, a corner, the side, a corner and half the top.
-const HALF = LID.width + LID.height - 4 * LID.radius + Math.PI * LID.radius
+// Half the bottom, the side, the top corner and half the top.
+const HALF = LID.width + LID.height - 2 * LID.radius + (Math.PI / 2) * LID.radius
 
 /// One half of the virtual lid's outline, from the middle of the hinge up one
 /// side to the middle of the top, so the two halves draw it upward.
@@ -56,7 +63,7 @@ function half(side: 1 | -1) {
   const { x, y, width, height, radius: r } = LID
   const mid = x + width / 2, bottom = y + height, edge = side > 0 ? x + width : x
   const sweep = side > 0 ? 0 : 1
-  return `M${mid} ${bottom} L${edge - side * r} ${bottom} A${r} ${r} 0 0 ${sweep} ${edge} ${bottom - r} L${edge} ${y + r} A${r} ${r} 0 0 ${sweep} ${edge - side * r} ${y} L${mid} ${y}`
+  return `M${mid} ${bottom} L${edge} ${bottom} L${edge} ${y + r} A${r} ${r} 0 0 ${sweep} ${edge - side * r} ${y} L${mid} ${y}`
 }
 
 const v = (name: keyof CloudPhases) => `var(--c-${name}, 0)`
@@ -110,7 +117,7 @@ export function CloudScene() {
       </div>
 
       {/* The virtual lid: faint glass, then its screen filling in from the hinge up. */}
-      <div className={styles.virtualLid} style={{ left: x, top: y, width, height, borderRadius: radius, ['--rise' as string]: v('rise') } as CSSProperties}>
+      <div className={styles.virtualLid} style={{ left: x, top: y, width, height, borderRadius: `${radius}px ${radius}px 0 0`, ['--rise' as string]: v('rise') } as CSSProperties}>
         <div className={styles.virtualScreen} style={{ clipPath: `inset(calc((1 - ${v('fill')}) * 100%) 0 0 0)` }}>
           <VirtualScreen />
         </div>
@@ -137,9 +144,9 @@ export function CloudScene() {
             <path key={side} d={half(side)} fill="none" stroke="rgb(205 218 255 / 0.7)" strokeWidth={2.2} strokeLinecap="round"
                   style={{ strokeDasharray: HALF, strokeDashoffset: `calc(${HALF}px * (1 - ${v('rise')}))` }} />
           ))}
-          <rect x={x} y={y} width={width} height={height} rx={radius} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round"
+          <path d={LID_OUTLINE} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round"
                 style={{ opacity: v('traced'), strokeDasharray: `240 ${PERIMETER - 240}`, ['--length' as string]: `${PERIMETER}px` }} />
-          <rect x={x} y={y} width={width} height={height} rx={radius} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={2.4} strokeLinecap="round"
+          <path d={LID_OUTLINE} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={2.4} strokeLinecap="round"
                 style={{ opacity: `calc(${v('traced')} * 0.6)`, strokeDasharray: `120 ${PERIMETER - 120}`, ['--length' as string]: `${PERIMETER}px`, animationDelay: '-2.2s' }} />
         </g>
       </svg>

@@ -2158,7 +2158,8 @@
 
 .virtualScreen {
   position: absolute;
-  left: 18.2px;
+  /* The real screen's place in the room (624.2, 210.02), from the virtual lid's corner. */
+  left: 14.2px;
   top: 20.02px;
   width: 1310.4px;
   height: 819px;
