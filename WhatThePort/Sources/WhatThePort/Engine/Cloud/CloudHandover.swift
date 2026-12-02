@@ -94,7 +94,7 @@ final class CloudHandoverCenter: ObservableObject {
 
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: Preferences.cloudEnabled) }
     static var providerKind: CloudProviderKind {
-        CloudProviderKind(rawValue: UserDefaults.standard.string(forKey: Preferences.cloudProvider) ?? "") ?? .boat
+        CloudProviderKind(rawValue: UserDefaults.standard.string(forKey: Preferences.cloudProvider) ?? "") ?? .vercel
     }
 
     /// Starts or stops watching the lid to match Settings. Work already in
@@ -440,7 +440,7 @@ final class CloudHandoverCenter: ObservableObject {
                                        transcript: "", transcriptBytes: 0, handle: nil, harness: .conductor)
         let second = Handover.Session(id: "preview-2", title: "Fix tax rounding", directory: snapshot.root, subpath: "",
                                       transcript: "", transcriptBytes: 0, handle: nil, harness: .terminal)
-        handovers = [Handover(id: "preview", startedAt: Date(), machine: CloudMachine(provider: .boat, id: "preview"),
+        handovers = [Handover(id: "preview", startedAt: Date(), machine: CloudMachine(provider: .vercel, id: "preview"),
                               snapshot: snapshot, remoteRoot: snapshot.root, sessions: [session, second], state: .inCloud, error: nil)]
         phase = .inCloud
     }

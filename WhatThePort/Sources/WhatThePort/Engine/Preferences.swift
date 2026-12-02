@@ -113,7 +113,7 @@ enum Preferences {
             githubPullRequests: false,
             // Sends code to the person's own cloud account, so it's opt-in.
             cloudEnabled: false,
-            cloudProvider: CloudProviderKind.boat.rawValue,
+            cloudProvider: CloudProviderKind.vercel.rawValue,
             cloudLidAngle: true,
             cloudReopen: true,
             cloudSound: true,

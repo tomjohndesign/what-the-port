@@ -58,9 +58,9 @@ enum SnapshotRenderer {
         renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1000),
                      to: output.appendingPathComponent("settings-cloud-full.png"))
         let previewStore = UserDefaults(suiteName: "dev.whattheport.snapshot")!
-        let vercelPane = CloudPane(previewing: .vercel, store: previewStore).formStyle(.grouped).font(Theme.body).frame(width: 540)
+        let vercelPane = CloudPane(previewing: .boat, store: previewStore).formStyle(.grouped).font(Theme.body).frame(width: 540)
         // Waits for the pane to find the Vercel CLI and its account.
-        renderWindow(vercelPane, size: CGSize(width: 540, height: 1000), to: output.appendingPathComponent("settings-cloud-vercel.png"), settle: 8)
+        renderWindow(vercelPane, size: CGSize(width: 540, height: 1000), to: output.appendingPathComponent("settings-cloud-boat.png"), settle: 8)
         previewStore.removePersistentDomain(forName: "dev.whattheport.snapshot")
 
         for step in OnboardingStep.allCases {

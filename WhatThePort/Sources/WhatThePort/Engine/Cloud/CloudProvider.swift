@@ -3,7 +3,7 @@ import Foundation
 /// The cloud computers WhatThePort can hand agent sessions to. Each runs in the
 /// person's own account, so WhatThePort never pays for or sees the machine time.
 enum CloudProviderKind: String, CaseIterable, Codable, Identifiable {
-    case boat, vercel
+    case vercel, boat
 
     var id: String { rawValue }
 
