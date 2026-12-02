@@ -6,7 +6,7 @@ import styles from './landing.module.css'
 import { AppPopover, useDemo } from './App'
 import { SectionCopy } from './Copy'
 import { DotMatrix } from './DotMatrix'
-import { DotGrid } from './icons'
+import { AppleIcon, DotGrid } from './icons'
 import { Screen } from './Screen'
 import { AUTHOR_URL, CLOUD, DOWNLOAD_URL, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
 import { useHeadlineLanguage } from './LanguageHeadline'
@@ -179,6 +179,10 @@ function DeskStage({ stars }: { stars: number | null }) {
         </div>
         <div className={styles.brandSlot}>
           <Brand dark={SECTIONS[active].logo === 'dark'} />
+          <a className={`${styles.download} ${styles.headerDownload}`} href={DOWNLOAD_URL} download onClick={() => track('Download', { location: 'header' })}>
+            <AppleIcon />
+            Download
+          </a>
         </div>
       </div>
     </div>

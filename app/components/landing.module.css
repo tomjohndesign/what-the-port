@@ -1754,10 +1754,30 @@
 
 .brandSlot {
   position: absolute;
-  left: 50%;
+  left: 32px;
+  right: 32px;
   top: calc(var(--lid-top, 120px) / 2);
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%);
   z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Slightly smaller in the desk scene's top bar than on its own. */
+.brandSlot .brand {
+  gap: 10px;
+  font-size: 22px;
+  line-height: 26px;
+}
+
+.brandSlot .brand svg {
+  width: 24px;
+  height: 24px;
+}
+
+.headerDownload {
+  box-shadow: 0 2px 14px #0000004d;
 }
 
 .brand {
