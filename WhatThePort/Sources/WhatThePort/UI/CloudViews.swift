@@ -77,6 +77,7 @@ struct CloudPane: View {
     @AppStorage(Preferences.cloudVercelProject) private var vercelProject = ""
     @AppStorage(Preferences.cloudLidAngle) private var lidAngle = true
     @AppStorage(Preferences.cloudReopen) private var reopen = true
+    @AppStorage(Preferences.cloudSound) private var sound = true
     @ObservedObject private var center = CloudHandoverCenter.shared
 
     @State private var boatKey = ""
@@ -182,6 +183,11 @@ struct CloudPane: View {
                                     ? L10n.text("Gives the hand-over a head start before the Mac sleeps")
                                     : L10n.text("This Mac has no lid angle sensor, so the hand-over starts as it goes to sleep"))
                 }
+                Toggle(isOn: $sound) {
+                    SettingLabel(L10n.text("Play a sound"),
+                                 caption: L10n.text("A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too."))
+                }
+                .onChange(of: sound) { _, on in if on { CloudCue.play(.leaving) } }
                 Toggle(isOn: $reopen) {
                     SettingLabel(L10n.text("Reopen sessions in the terminal when they come back"),
                                  caption: L10n.text("Conductor sessions continue when you send the chat a message"))

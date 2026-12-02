@@ -365,6 +365,8 @@
 "Optional" = "Optional";
 "Project" = "Projekt";
 "Provider" = "Anbieter";
+"Play a sound" = "Ton abspielen";
+"A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too." = "Ein Klang, wenn Claude in die Cloud wechselt und wenn seine Arbeit zurückkommt. Ein Trackpad, das du berührst, tippt ebenfalls.";
 "Reopen sessions in the terminal when they come back" = "Sitzungen beim Zurückkommen wieder im Terminal öffnen";
 "Reopen the sessions on the Mac as they were before they left" = "Die Sitzungen auf dem Mac so wieder öffnen, wie sie vor dem Umzug waren";
 "Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back." = "Führe claude setup-token in einem Terminal aus und füge das Token hier ein. Es nutzt dein Claude-Abo, bleibt im Schlüsselbund, geht nur während einer Übergabe in die Cloud und wird dort gelöscht, wenn die Arbeit zurückkommt.";

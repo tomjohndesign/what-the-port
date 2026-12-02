@@ -365,6 +365,8 @@
 "Optional" = "Необов’язково";
 "Project" = "Проєкт";
 "Provider" = "Постачальник";
+"Play a sound" = "Відтворювати звук";
+"A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too." = "Дзвін, коли Claude переходить у хмару і коли його робота повертається. Трекпад, якого ви торкаєтеся, теж відгукується.";
 "Reopen sessions in the terminal when they come back" = "Знову відкривати сеанси в терміналі, коли вони повертаються";
 "Reopen the sessions on the Mac as they were before they left" = "Знову відкрити сеанси на Mac такими, якими вони були до перенесення";
 "Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back." = "Виконайте claude setup-token у терміналі та вставте токен сюди. Він використовує вашу підписку Claude, зберігається у Зв’язці ключів, потрапляє в хмару лише під час передачі й видаляється там, коли робота повертається.";

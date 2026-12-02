@@ -365,6 +365,8 @@
 "Optional" = "任意";
 "Project" = "プロジェクト";
 "Provider" = "プロバイダ";
+"Play a sound" = "サウンドを鳴らす";
+"A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too." = "Claude がクラウドへ移るときと、作業が戻ってきたときにチャイムが鳴ります。触れているトラックパッドも振動します。";
 "Reopen sessions in the terminal when they come back" = "戻ってきたセッションを端末で開き直す";
 "Reopen the sessions on the Mac as they were before they left" = "出発前の状態で Mac 上のセッションを開き直す";
 "Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back." = "端末で claude setup-token を実行し、トークンをここに貼り付けてください。Claude のサブスクリプションを使い、キーチェーンに保存され、引き継ぎの間だけクラウドに送られ、作業が戻るとそこで削除されます。";

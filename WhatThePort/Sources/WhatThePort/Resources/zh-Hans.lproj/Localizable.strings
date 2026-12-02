@@ -365,6 +365,8 @@
 "Optional" = "可选";
 "Project" = "项目";
 "Provider" = "提供商";
+"Play a sound" = "播放声音";
+"A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too." = "Claude 转到云端时以及工作回来时会响起提示音。正在触摸的触控板也会轻轻震动。";
 "Reopen sessions in the terminal when they come back" = "会话回来时在终端中重新打开";
 "Reopen the sessions on the Mac as they were before they left" = "在 Mac 上按离开前的状态重新打开会话";
 "Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back." = "在终端中运行 claude setup-token，然后把令牌粘贴到这里。它使用你的 Claude 订阅，保存在钥匙串中，只在转移期间发送到云端，工作回来后会在云端删除。";
