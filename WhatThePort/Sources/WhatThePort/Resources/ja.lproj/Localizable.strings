@@ -337,6 +337,7 @@
 "%@ isn't a Git repository." = "%@ は Git リポジトリではありません。";
 "API key" = "API キー";
 "Access token" = "アクセストークン";
+"Claude Code stayed on your Mac" = "Claude Code は Mac に残りました";
 "Add a Claude Code token in Settings → Cloud." = "設定 → クラウド で Claude Code のトークンを追加してください。";
 "Add your %@ key in Settings → Cloud." = "設定 → クラウド で %@ のキーを追加してください。";
 "Billed for active CPU in your Vercel project. Hobby plans stop a sandbox after 45 minutes; Pro allows 24 hours." = "Vercel プロジェクトのアクティブな CPU 時間で課金されます。Hobby プランでは 45 分、Pro では 24 時間でサンドボックスが停止します。";

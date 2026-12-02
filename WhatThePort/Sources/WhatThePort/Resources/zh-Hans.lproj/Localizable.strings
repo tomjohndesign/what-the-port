@@ -337,6 +337,7 @@
 "%@ isn't a Git repository." = "%@ 不是 Git 仓库。";
 "API key" = "API 密钥";
 "Access token" = "访问令牌";
+"Claude Code stayed on your Mac" = "Claude Code 留在了你的 Mac 上";
 "Add a Claude Code token in Settings → Cloud." = "请在“设置 → 云端”中添加 Claude Code 令牌。";
 "Add your %@ key in Settings → Cloud." = "请在“设置 → 云端”中添加 %@ 密钥。";
 "Billed for active CPU in your Vercel project. Hobby plans stop a sandbox after 45 minutes; Pro allows 24 hours." = "按你的 Vercel 项目中的活跃 CPU 计费。Hobby 方案会在 45 分钟后停止沙盒，Pro 方案允许 24 小时。";

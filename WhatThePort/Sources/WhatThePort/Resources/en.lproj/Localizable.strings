@@ -337,6 +337,7 @@
 "%@ isn't a Git repository." = "%@ isn't a Git repository.";
 "API key" = "API key";
 "Access token" = "Access token";
+"Claude Code stayed on your Mac" = "Claude Code stayed on your Mac";
 "Add a Claude Code token in Settings → Cloud." = "Add a Claude Code token in Settings → Cloud.";
 "Add your %@ key in Settings → Cloud." = "Add your %@ key in Settings → Cloud.";
 "Billed for active CPU in your Vercel project. Hobby plans stop a sandbox after 45 minutes; Pro allows 24 hours." = "Billed for active CPU in your Vercel project. Hobby plans stop a sandbox after 45 minutes; Pro allows 24 hours.";

@@ -140,6 +140,8 @@ final class CloudHandoverCenter: ObservableObject {
         guard !sessions.isEmpty else { completion?(); return }
         if let missing = Self.missingSetup() {
             problem = missing
+            // The lid is closing, so Settings isn't on screen: say why nothing moved.
+            if reason != .manual { AlertCenter.shared.announceHandoverBlocked(missing) }
             completion?()
             return
         }

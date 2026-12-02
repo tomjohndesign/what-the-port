@@ -337,6 +337,7 @@
 "%@ isn't a Git repository." = "%@ n’est pas un dépôt Git.";
 "API key" = "Clé d’API";
 "Access token" = "Jeton d’accès";
+"Claude Code stayed on your Mac" = "Claude Code est resté sur votre Mac";
 "Add a Claude Code token in Settings → Cloud." = "Ajoutez un jeton Claude Code dans Réglages → Cloud.";
 "Add your %@ key in Settings → Cloud." = "Ajoutez votre clé %@ dans Réglages → Cloud.";
 "Billed for active CPU in your Vercel project. Hobby plans stop a sandbox after 45 minutes; Pro allows 24 hours." = "Facturé au temps CPU actif dans votre projet Vercel. Le forfait Hobby arrête une sandbox après 45 minutes ; Pro autorise 24 heures.";

@@ -86,6 +86,7 @@ struct CloudPane: View {
     @State private var test: TestState = .idle
     @State private var candidates: [LiveClaudeSession] = []
     @State private var vercelCLI: VercelCLIState = .checking
+    @State private var missing: String?
 
     init() {}
 
@@ -110,6 +111,10 @@ struct CloudPane: View {
                 Toggle(isOn: $enabled) {
                     SettingLabel(L10n.text("Move Claude Code to the cloud when the lid closes"),
                                  caption: L10n.text("Claude keeps working on a cloud computer in your own account while the Mac sleeps. Open the lid and the work comes back."))
+                }
+                // Otherwise closing the lid does nothing, with no sign why.
+                if enabled, let missing {
+                    Text(missing).font(Theme.caption).foregroundStyle(Theme.amber)
                 }
             }
 
@@ -168,7 +173,7 @@ struct CloudPane: View {
 
             Section {
                 SecureField(L10n.text("Token"), text: $claudeToken, prompt: Text("sk-ant-oat…"))
-                    .onChange(of: claudeToken) { _, value in CloudKeychain.save(value, for: .claude) }
+                    .onChange(of: claudeToken) { _, value in CloudKeychain.save(value, for: .claude); missing = CloudHandoverCenter.missingSetup() }
             } header: {
                 Text("Claude Code")
             } footer: {
@@ -236,16 +241,18 @@ struct CloudPane: View {
             vercelToken = CloudKeychain.read(.vercel) ?? ""
             claudeToken = CloudKeychain.read(.claude) ?? ""
             candidates = CloudHandoverCenter.candidates()
+            missing = CloudHandoverCenter.missingSetup()
         }
         .onChange(of: enabled) { _, _ in center.applySettings() }
         .onChange(of: lidAngle) { _, _ in center.applySettings() }
-        .onChange(of: provider) { _, _ in test = .idle }
+        .onChange(of: provider) { _, _ in test = .idle; missing = CloudHandoverCenter.missingSetup() }
         .task { await checkVercelCLI() }
         .task {
             // Keep "Working now" current while the pane is open.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 candidates = CloudHandoverCenter.candidates()
+                missing = CloudHandoverCenter.missingSetup()
             }
         }
     }
