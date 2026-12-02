@@ -29,21 +29,55 @@ struct LiveClaudeSession: Equatable {
     let busy: Bool
     let harness: AgentHarness
     let name: String?
+    /// When `busy` last changed, if Claude Code said.
+    var statusSince: Date? = nil
 }
 
 /// Reads `~/.claude/sessions/<pid>.json`, which each running Claude Code
 /// writes with its session id, folder and whether it's working (`busy`) or
 /// waiting for you (`idle`). The format isn't documented, so anything
 /// unexpected is skipped rather than guessed at.
+///
+/// `busy` only covers the model writing: while a command it started runs (a
+/// build, the tests) the file says `idle`. So an idle session also counts as
+/// working while a command it started as it went idle is still running. The
+/// shell for that command starts a moment before the switch to `idle`; a dev
+/// server left running from an earlier step started long before it, and a
+/// command waiting for approval hasn't started at all.
 enum LiveAgentSessions {
     static func claude(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [LiveClaudeSession] {
         let folder = home.appendingPathComponent(".claude/sessions")
         guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         return files.filter { $0.pathExtension == "json" }.compactMap { url in
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            return parse(data, isAlive: isAlive, harness: { harness(of: $0, entrypoint: $1) })
+            guard let data = try? Data(contentsOf: url),
+                  let session = parse(data, isAlive: isAlive, harness: { harness(of: $0, entrypoint: $1) }) else { return nil }
+            guard !session.busy, let since = session.statusSince,
+                  isRunningCommand(session.pid, startedAfter: since.addingTimeInterval(-3)) else { return session }
+            return LiveClaudeSession(pid: session.pid, sessionID: session.sessionID, directory: session.directory,
+                                     busy: true, harness: session.harness, name: session.name, statusSince: since)
         }
         .sorted { $0.pid < $1.pid }
+    }
+
+    /// Claude Code runs each command in a shell of its own, so a shell among
+    /// its children that started after `date` is a command it ran then. (Its
+    /// MCP servers are children too, but they're programs such as `node`.)
+    static func isRunningCommand(_ pid: pid_t, startedAfter date: Date) -> Bool {
+        var children = [pid_t](repeating: 0, count: 256)
+        let count = proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.size))
+        guard count > 0 else { return false }
+        return children.prefix(min(Int(count), children.count)).contains { child in
+            guard child > 0, isShell(path(of: child)) else { return false }
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(child, PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
+            let started = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
+            return started >= date
+        }
+    }
+
+    static func isShell(_ path: String) -> Bool {
+        ["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu"].contains((path as NSString).lastPathComponent)
     }
 
     static func parse(_ data: Data, isAlive: (pid_t) -> Bool,
@@ -56,7 +90,8 @@ enum LiveAgentSessions {
         return LiveClaudeSession(pid: pid, sessionID: session, directory: cwd,
                                  busy: (object["status"] as? String) == "busy",
                                  harness: harness(pid, object["entrypoint"] as? String ?? ""),
-                                 name: object["name"] as? String)
+                                 name: object["name"] as? String,
+                                 statusSince: (object["statusUpdatedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) })
     }
 
     static func harness(of pid: pid_t, entrypoint: String) -> AgentHarness {
