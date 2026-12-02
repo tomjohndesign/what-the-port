@@ -26,6 +26,13 @@
   font-display: swap;
 }
 
+/* Motion curves for the whole site: a strong ease-out for things arriving or
+   responding, and an ease-in-out for things moving across the screen. */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
 *,
 *::before,
 *::after {

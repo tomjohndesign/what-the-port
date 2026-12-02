@@ -16,31 +16,52 @@ import type { Server } from './servers'
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
-// How far the lid folds forward, in degrees, before the flat closed lid takes over.
-const FOLDED = 84
+// The lid folds all the way flat onto the base before the drawn closed lid takes over.
+const FOLDED = 90
+// Where the lid finishes folding, as a share of how far it has shut; it hands over to the
+// drawn closed lid only after that, so it never fades while it's still tilted.
+const FLAT = 0.9
+// The viewpoint for the fold, worked out so that the lid folded flat lands exactly on the
+// closed lid drawn to the photo: hinge to front edge, and as wide as the photo's at the front.
+const PERSPECTIVE = '4939px'
+const PERSPECTIVE_ORIGIN = '1296px -541px'
 
-/// How far each part of the effect has got, from the raw scroll progress.
-export function cloudPhases(progress: number) {
+/// How far into the Cloud section the scroll is: 0 outside it, 1 at its middle.
+function cloudProgress(progress: number) {
   const enter = clamp((progress - (CLOUD - 0.7)) / 0.7, 0, 1)
   const leave = clamp((CLOUD + 0.95 - progress) / 0.6, 0, 1)
-  const c = Math.min(enter, leave)
-  const fold = ease(clamp(c / 0.45, 0, 1))
+  return Math.min(enter, leave)
+}
+
+/// How far the scroll says the lid should have shut, from 0 (open) to 1 (shut), before easing.
+export const lidTarget = (progress: number) => clamp(cloudProgress(progress) / 0.6, 0, 1)
+
+// The lid's top speed: however fast you scroll, it takes at least this long to shut or
+// open all the way, catching up with the scroll at that pace when you flick past.
+export const LID_SECONDS = 0.9
+
+/// How far each part of the effect has got, from the (smoothed) scroll progress and
+/// how far the lid has got (which can trail the scroll; see LID_SECONDS).
+export function cloudPhases(progress: number, shut = lidTarget(progress)) {
+  const c = cloudProgress(progress)
+  const fold = ease(clamp(shut / FLAT, 0, 1))
   // The virtual screen takes the real one's place as it goes: it fades in once the
   // lid folds past 45°, and on the way out fades as the lid comes back up through 45°.
   const angle = FOLDED * fold
   const fill = ease(clamp((angle - 45) / (FOLDED - 45), 0, 1))
   // Its outline draws up from the hinge alongside.
-  const rise = ease(clamp((c - 0.25) / 0.3, 0, 1))
-  const edges = clamp((c - 0.45) / 0.2, 0, 1)
+  const rise = ease(clamp((c - 0.35) / 0.35, 0, 1))
+  // Every part eases in and out of its range, so nothing starts or stops abruptly.
+  const edges = ease(clamp((c - 0.58) / 0.2, 0, 1))
   return {
     fold,
-    closed: clamp((c - 0.38) / 0.1, 0, 1),
-    sleep: clamp((fold - 0.45) / 0.4, 0, 1),
-    dim: clamp((c - 0.05) / 0.5, 0, 1),
+    closed: ease(clamp((shut - FLAT) / (1 - FLAT), 0, 1)),
+    sleep: ease(clamp((fold - 0.45) / 0.4, 0, 1)),
+    dim: ease(clamp((c - 0.05) / 0.6, 0, 1)),
     edges,
     rise,
     fill,
-    traced: clamp((rise - 0.9) / 0.1, 0, 1),
+    traced: ease(clamp((rise - 0.9) / 0.1, 0, 1)),
     light: 0.25 * edges + 0.2 * rise + 0.55 * fill,
   }
 }
@@ -163,16 +184,18 @@ export function applyCloudPhases(scene: HTMLElement, lid: HTMLElement | null, ph
   for (const [name, value] of Object.entries(phases)) scene.style.setProperty(`--c-${name}`, value.toFixed(4))
   if (!lid) return
   if (phases.fold > 0) {
-    // Folds forward on its hinge, then gives way to the flat closed lid drawn on the deck.
+    // Folds forward on its hinge until it lies flat, then gives way to the closed lid drawn on the deck.
     lid.style.transform = `rotateX(${(-FOLDED * phases.fold).toFixed(2)}deg)`
     lid.style.transformStyle = 'preserve-3d'
-    lid.style.opacity = (1 - phases.closed).toFixed(3)
-    scene.style.perspective = '2600px'
-    scene.style.perspectiveOrigin = '1280px 520px'
+    // Faded on its parts rather than on the lid itself, since opacity on the lid
+    // would flatten it and lose the edges' depth just as they come into view.
+    lid.style.setProperty('--lid-fade', (1 - phases.closed).toFixed(3))
+    scene.style.perspective = PERSPECTIVE
+    scene.style.perspectiveOrigin = PERSPECTIVE_ORIGIN
   } else {
     lid.style.transform = ''
     lid.style.transformStyle = ''
-    lid.style.opacity = ''
+    lid.style.removeProperty('--lid-fade')
     scene.style.perspective = ''
   }
 }

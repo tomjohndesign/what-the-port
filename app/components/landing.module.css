@@ -45,7 +45,7 @@
   height: 1600px;
   transform-origin: 0 0;
   opacity: 0;
-  transition: opacity 0.4s ease;
+  transition: opacity 0.5s var(--ease-out);
 }
 
 .scene[data-ready='true'] {
@@ -99,8 +99,9 @@
   width: 1346.8px;
   height: 862.68px;
   border-radius: 20.02px 20.02px 3.64px 3.64px;
-  /* Hinged at the bottom: the Cloud section folds it shut (CloudLid.tsx). */
-  transform-origin: 50% 100%;
+  /* Hinged at the bottom of its back, like a real lid, so it folds flat onto the base
+     with its back where the drawn closed lid is: the Cloud section folds it shut (CloudLid.tsx). */
+  transform-origin: 50% 100% calc(-1 * var(--lid-depth));
 }
 
 /* The lid's screen side, and the aluminium back seen once it folds past upright. */
@@ -119,9 +120,72 @@
 }
 
 .lidBack {
-  transform: rotateX(180deg);
+  transform: translateZ(calc(-1 * var(--lid-depth))) rotateX(180deg);
   background: linear-gradient(180deg, #4b4d53 0%, #2f3136 55%, #232428 100%);
   box-shadow: inset 0 0 0 1.5px #6a6c72;
+}
+
+/* The lid's thickness: its top edge and sides, running back from the screen to the
+   aluminium back. Only seen once the lid folds forward, as the top edge turns to face
+   you, so it doesn't read as a paper-thin sheet as it shuts. */
+.lid {
+  --lid-depth: 16px;
+}
+
+.lidFace,
+.lidBack,
+.lidEdge {
+  opacity: var(--lid-fade, 1);
+}
+
+.lidEdge {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The lid sits above the Cloud scene's dimming, so it takes the same shade itself
+   as the room's lights go down. */
+.lidFace::after,
+.lidBack::after,
+.lidEdge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: rgb(3 5 10);
+  opacity: calc(var(--c-dim, 0) * 0.84);
+  pointer-events: none;
+}
+
+.lidEdge[data-edge='top'] {
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: var(--lid-depth);
+  transform-origin: 50% 0;
+  transform: rotateX(-90deg);
+  background: linear-gradient(180deg, #8a8c92 0%, #5d5f65 30%, #3c3e43 100%);
+  border-radius: 2px;
+}
+
+.lidEdge[data-edge='left'],
+.lidEdge[data-edge='right'] {
+  top: 8px;
+  bottom: 0;
+  width: var(--lid-depth);
+  background: linear-gradient(90deg, #4e5056 0%, #36383c 100%);
+}
+
+.lidEdge[data-edge='left'] {
+  left: 0;
+  transform-origin: 0 50%;
+  transform: rotateY(90deg);
+}
+
+.lidEdge[data-edge='right'] {
+  right: 0;
+  transform-origin: 100% 50%;
+  transform: rotateY(-90deg);
 }
 
 /* The display going to sleep as the lid shuts. */
@@ -145,6 +209,15 @@
   clip-path: polygon(23.8335% 65.5242%, 76.1665% 65.5242%, 76.797% 66.9355%, 81.5889% 86.4%, 18.0958% 86.4%, 23.2661% 67.1371%);
   opacity: var(--c-closed, 0);
   pointer-events: none;
+}
+
+/* The closed lid's front edge, a lit strip of aluminium standing on the base's front. */
+.closedLid::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #9a9ca2 86.4%, #5b5d63 86.75%, #2e2f33 87.4%);
+  clip-path: polygon(18.0958% 86.4%, 81.5889% 86.4%, 81.66% 87.4%, 18.02% 87.4%);
 }
 
 .screenMask {
@@ -339,12 +412,20 @@
   white-space: nowrap;
   color: #ffffffb3;
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transform: translate3d(4px, 4px, 0);
+  transition:
+    opacity 0.2s var(--ease-out),
+    transform 0.2s var(--ease-out);
   pointer-events: none;
 }
 
 .livesHere[data-visible='true'] {
   opacity: 1;
+  transform: none;
+  /* Lands just after the dots, pointing up at the icon. */
+  transition:
+    opacity 0.4s var(--ease-out) 0.15s,
+    transform 0.4s var(--ease-out) 0.15s;
 }
 
 .statusLink {
@@ -392,8 +473,8 @@
   width: 400px;
   transform-origin: calc(100% - 222px) -8px;
   transition:
-    opacity 0.16s ease,
-    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.16s var(--ease-out),
+    transform 0.24s var(--ease-out);
 }
 
 .popoverShell[data-open='false'] {
@@ -401,12 +482,12 @@
   transform: translateY(-6px) scale(0.96);
   pointer-events: none;
   transition:
-    opacity 0.14s ease,
-    transform 0.18s ease-in;
+    opacity 0.14s var(--ease-out),
+    transform 0.16s var(--ease-out);
 }
 
 .view {
-  animation: viewIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: viewIn 0.26s var(--ease-out) both;
 }
 
 @keyframes viewIn {
@@ -430,8 +511,8 @@
   transform-origin: 50% 100%;
   pointer-events: none;
   transition:
-    opacity 0.16s ease,
-    transform 0.18s ease-in;
+    opacity 0.14s var(--ease-out),
+    transform 0.16s var(--ease-out);
 }
 
 .terminalShell[data-visible='true'] {
@@ -440,7 +521,7 @@
   pointer-events: auto;
   transition:
     opacity 0.2s ease 0.08s,
-    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+    transform 0.34s var(--ease-out) 0.08s;
 }
 
 .terminalShell[data-desktop='false'] {
@@ -764,8 +845,8 @@
   opacity: 0;
   transform: scale(0.94);
   transition:
-    opacity 0.35s ease,
-    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.4s var(--ease-out),
+    transform 0.5s var(--ease-out);
 }
 
 .closing[data-visible='true'] {
@@ -940,7 +1021,7 @@
   max-height: 672px;
   overflow: hidden auto;
   scrollbar-width: none;
-  transition: height 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height 0.36s var(--ease-out);
   border-radius: 16px;
   background-color: #202024f2;
   border: 0.5px solid #ffffff24;
@@ -1612,7 +1693,7 @@
 .collapsible {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: grid-template-rows 0.3s var(--ease-out);
 }
 
 .collapsible > div {
@@ -1714,7 +1795,7 @@
 
 .chartLine {
   stroke-dasharray: 1;
-  animation: draw 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  animation: draw 0.9s var(--ease-out) 0.1s both;
 }
 
 @keyframes draw {
@@ -1741,7 +1822,7 @@
 .cpuBar {
   transform-box: fill-box;
   transform-origin: bottom;
-  animation: grow 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: grow 0.5s var(--ease-out) both;
 }
 
 @keyframes grow {
@@ -1826,19 +1907,45 @@
   line-height: 16px;
   opacity: 0;
   visibility: hidden;
-  transform: translateY(24px);
   pointer-events: none;
   transition:
-    visibility 0.4s,
-    opacity 0.3s ease,
-    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    visibility 0.2s,
+    opacity 0.2s var(--ease-out);
 }
 
 .footer[data-visible='true'] {
   opacity: 1;
   visibility: visible;
-  transform: none;
   pointer-events: auto;
+  transition:
+    visibility 0s,
+    opacity 0.3s var(--ease-out);
+}
+
+/* The footer's backdrop only fades. Its brand, line and links rise into place one
+   after another, each closer behind the last; on the way out they all go together. */
+.footerInner > * {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+  transition:
+    opacity 0.2s var(--ease-out),
+    transform 0.2s var(--ease-out);
+}
+
+.footer[data-visible='true'] .footerInner > * {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.5s var(--ease-out) var(--delay, 0s),
+    transform 0.5s var(--ease-out) var(--delay, 0s);
+}
+
+.footer[data-visible='true'] .footerInner > :nth-child(2) {
+  --delay: 0.07s;
+}
+
+.footer[data-visible='true'] .footerInner > :nth-child(3) {
+  --delay: 0.12s;
 }
 
 .footerInner {
@@ -1925,33 +2032,36 @@
 }
 
 /* Section content: as a section moves away from the middle its parts spread apart
-   (later parts lag further), fade out one after another and soften with a slight blur. */
+   (later parts lag further), fade out one after another and soften with a slight blur.
+   The gaps shrink down the column so it moves as one wave rather than in even steps,
+   and each part's fade eases, so content arriving settles in instead of ramping up. */
 .copy > * {
-  --i: 0;
+  --start: 0.12;
   --lag: 0;
+  --t: clamp(0, (var(--a, 0) - var(--start)) * 2.6, 1);
   transform: translate3d(0, calc(var(--d, 0) * var(--lag) * -1px), 0);
-  opacity: calc(1 - clamp(0, (var(--a, 0) - 0.12 - var(--i) * 0.06) * 2.6, 1));
+  opacity: calc(1 - var(--t) * var(--t));
   filter: blur(calc(clamp(0, var(--a, 0) - 0.15, 1) * 8px));
 }
 
 .copy > :nth-child(2) {
-  --i: 1;
-  --lag: 44;
+  --start: 0.19;
+  --lag: 48;
 }
 
 .copy > :nth-child(3) {
-  --i: 2;
-  --lag: 88;
+  --start: 0.245;
+  --lag: 86;
 }
 
 .copy > :nth-child(4) {
-  --i: 3;
-  --lag: 132;
+  --start: 0.285;
+  --lag: 114;
 }
 
 .copy > :nth-child(5) {
-  --i: 4;
-  --lag: 170;
+  --start: 0.31;
+  --lag: 132;
 }
 
 .statusItem {
@@ -1986,9 +2096,13 @@
   .cpuBar {
     animation: none;
   }
-  .copy > * {
+  .copy > *,
+  .footerInner > * {
     transform: none;
     filter: none;
+  }
+  .footerInner > * {
+    transition: none;
   }
 }
 
@@ -2066,7 +2180,7 @@
 .languageHeadline { min-height: 1lh; }
 .languageHeadline span {
   display: inline-block;
-  animation: language-appear 350ms ease both;
+  animation: language-appear 300ms var(--ease-out) both;
 }
 @keyframes language-appear {
   from { opacity: 0; transform: translateY(6px); }
