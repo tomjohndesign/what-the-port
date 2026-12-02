@@ -109,6 +109,9 @@ function DeskStage({ stars }: { stars: number | null }) {
       const view = camera(window.innerWidth, window.innerHeight)
       scene.style.transform = `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`
       stage.style.setProperty('--lid-top', `${view.y + LID_TOP * view.scale}px`)
+      // The top bar lines up with the laptop screen's edges.
+      stage.style.setProperty('--screen-left', `${view.x + SCREEN.x * view.scale}px`)
+      stage.style.setProperty('--screen-right', `${window.innerWidth - (view.x + (SCREEN.x + SCREEN.width) * view.scale)}px`)
       scene.dataset.ready = 'true'
       update()
     }

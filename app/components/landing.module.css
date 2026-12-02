@@ -1754,8 +1754,8 @@
 
 .brandSlot {
   position: absolute;
-  left: 32px;
-  right: 32px;
+  left: var(--screen-left, 32px);
+  right: var(--screen-right, 32px);
   top: calc(var(--lid-top, 120px) / 2);
   transform: translateY(-50%);
   z-index: 1;
