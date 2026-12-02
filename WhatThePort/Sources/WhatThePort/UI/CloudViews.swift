@@ -86,7 +86,9 @@ struct CloudPane: View {
     @State private var test: TestState = .idle
     @State private var candidates: [LiveClaudeSession] = []
     @State private var vercelCLI: VercelCLIState = .checking
-    @State private var missing: String?
+    @State private var hasClaudeToken = false
+    @State private var hasProviderKey = false
+    @State private var copiedPrompt = false
 
     init() {}
 
@@ -112,10 +114,28 @@ struct CloudPane: View {
                     SettingLabel(L10n.text("Move Claude Code to the cloud when the lid closes"),
                                  caption: L10n.text("Claude keeps working on a cloud computer in your own account while the Mac sleeps. Open the lid and the work comes back."))
                 }
-                // Otherwise closing the lid does nothing, with no sign why.
-                if enabled, let missing {
-                    Text(missing).font(Theme.caption).foregroundStyle(Theme.amber)
+            }
+
+            // Without every step, closing the lid does nothing, so each one shows where it stands.
+            Section {
+                ForEach(setupSteps) { step in
+                    HStack(spacing: 12) {
+                        SetupStatus(state: step.state)
+                        SettingLabel(step.title, caption: step.detail)
+                        Spacer(minLength: 0)
+                    }
                 }
+                HStack(spacing: 10) {
+                    Text(setupSummary)
+                        .foregroundStyle(setupSteps.contains { $0.state == .needed } ? Theme.amber : Color.secondary)
+                    Spacer()
+                    Button(copiedPrompt ? L10n.text("Copied") : L10n.text("Copy setup prompt"), action: copySetupPrompt)
+                }
+            } header: {
+                Text(L10n.text("Setup"))
+            } footer: {
+                Text(L10n.text("Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat."))
+                    .font(Theme.caption).foregroundStyle(.secondary)
             }
 
             Section {
@@ -125,19 +145,12 @@ struct CloudPane: View {
                 switch kind {
                 case .boat:
                     SecureField(L10n.text("API key"), text: $boatKey, prompt: Text("boat_…"))
-                        .onChange(of: boatKey) { _, value in CloudKeychain.save(value, for: .boat); test = .idle }
+                        .onChange(of: boatKey) { _, value in CloudKeychain.save(value, for: .boat); test = .idle; refreshKeys() }
                 case .vercel:
-                    LabeledContent(L10n.text("Vercel CLI")) {
-                        switch vercelCLI {
-                        case .checking: DotSpinner(size: 12, color: Theme.text2)
-                        case .signedIn(let user): Text(L10n.format("Signed in as %@", user)).foregroundStyle(.secondary)
-                        case .signedOut: Text(L10n.text("Run vercel login in a terminal.")).foregroundStyle(Theme.amber)
-                        case .notInstalled: Text(L10n.text("Not installed")).foregroundStyle(.secondary)
-                        }
-                    }
+                    // The Setup list above shows the CLI; without it, a token, project and team stand in.
                     if vercelCLI == .notInstalled {
                         SecureField(L10n.text("Access token"), text: $vercelToken)
-                            .onChange(of: vercelToken) { _, value in CloudKeychain.save(value, for: .vercel); test = .idle }
+                            .onChange(of: vercelToken) { _, value in CloudKeychain.save(value, for: .vercel); test = .idle; refreshKeys() }
                         TextField(L10n.text("Project"), text: $vercelProject, prompt: Text(L10n.text("Name or ID")))
                         TextField(L10n.text("Team"), text: $vercelTeam, prompt: Text(L10n.text("Optional")))
                     }
@@ -173,7 +186,7 @@ struct CloudPane: View {
 
             Section {
                 SecureField(L10n.text("Token"), text: $claudeToken, prompt: Text("sk-ant-oat…"))
-                    .onChange(of: claudeToken) { _, value in CloudKeychain.save(value, for: .claude); missing = CloudHandoverCenter.missingSetup() }
+                    .onChange(of: claudeToken) { _, value in CloudKeychain.save(value, for: .claude); refreshKeys() }
             } header: {
                 Text("Claude Code")
             } footer: {
@@ -241,19 +254,60 @@ struct CloudPane: View {
             vercelToken = CloudKeychain.read(.vercel) ?? ""
             claudeToken = CloudKeychain.read(.claude) ?? ""
             candidates = CloudHandoverCenter.candidates()
-            missing = CloudHandoverCenter.missingSetup()
+            refreshKeys()
         }
         .onChange(of: enabled) { _, _ in center.applySettings() }
         .onChange(of: lidAngle) { _, _ in center.applySettings() }
-        .onChange(of: provider) { _, _ in test = .idle; missing = CloudHandoverCenter.missingSetup() }
+        .onChange(of: provider) { _, _ in test = .idle; refreshKeys() }
         .task { await checkVercelCLI() }
         .task {
             // Keep "Working now" current while the pane is open.
+            var tick = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 candidates = CloudHandoverCenter.candidates()
-                missing = CloudHandoverCenter.missingSetup()
+                refreshKeys()
+                // Notice `vercel login` or an install done while the pane is open.
+                tick += 1
+                if kind == .vercel, tick % 5 == 0, vercelCLI != .checking, !isSignedIn { await checkVercelCLI() }
             }
+        }
+    }
+
+    private var isSignedIn: Bool { if case .signedIn = vercelCLI { return true }; return false }
+
+    private var setupSteps: [CloudSetupStep] {
+        let cli: CloudSetup.VercelCLI
+        switch vercelCLI {
+        case .checking: cli = .checking
+        case .signedIn(let user): cli = .signedIn(user)
+        case .signedOut: cli = .signedOut
+        case .notInstalled: cli = .notInstalled
+        }
+        return CloudSetup.steps(provider: kind, vercelCLI: cli, hasProviderKey: hasProviderKey, hasClaudeToken: hasClaudeToken,
+                                hasAngleSensor: lidAngle && LidAngleSensor.isPresent,
+                                hasExternalDisplay: LidMonitor.hasExternalDisplay)
+    }
+
+    private var setupSummary: String {
+        let left = setupSteps.filter { $0.state == .needed }.count
+        if left > 0 { return L10n.format("Steps left: %d", left) }
+        if setupSteps.contains(where: { $0.state == .checking }) { return L10n.text("Checking…") }
+        return enabled ? L10n.text("Ready. Close the lid while Claude Code is working.") : L10n.text("Ready. Turn it on above.")
+    }
+
+    private func refreshKeys() {
+        hasClaudeToken = CloudKeychain.has(.claude)
+        hasProviderKey = CloudKeychain.has(kind == .boat ? .boat : .vercel)
+    }
+
+    private func copySetupPrompt() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(CloudSetup.agentPrompt(provider: kind), forType: .string)
+        copiedPrompt = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copiedPrompt = false
         }
     }
 
@@ -276,5 +330,23 @@ struct CloudPane: View {
                 test = .failed(error.localizedDescription)
             }
         }
+    }
+}
+
+/// A setup step's state as the app's colon of dots: two white dots when it's
+/// ready, amber when it needs you, outlined for a note, a spinner while checking.
+private struct SetupStatus: View {
+    let state: CloudSetupStep.State
+
+    var body: some View {
+        Group {
+            switch state {
+            case .ready: ColonStatus(status: .running, color: Theme.text1, dot: 5, gap: 4)
+            case .needed: ColonStatus(status: .attention, color: Theme.amber, dot: 5, gap: 4)
+            case .note: ColonStatus(status: .idle, color: Theme.text3, dot: 5, gap: 4)
+            case .checking: DotSpinner(size: 12, color: Theme.text2)
+            }
+        }
+        .frame(width: 14)
     }
 }

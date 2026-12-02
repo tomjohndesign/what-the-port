@@ -166,6 +166,9 @@ final class LidAngleSensor {
 
     deinit { IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone)) }
 
+    /// Whether this Mac has the sensor, checked once.
+    static let isPresent: Bool = LidAngleSensor() != nil
+
     func angle() -> Int? {
         var report = [UInt8](repeating: 0, count: 8)
         var length = report.count
