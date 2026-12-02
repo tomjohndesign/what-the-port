@@ -2,9 +2,10 @@
 //
 //   node WhatThePort/scripts/make-cloud-sounds.mjs
 //
-// Both are synthesized here, so there's nothing to license: two soft bell
-// notes a fifth apart over a breath of filtered noise. Leaving rises (the
-// work goes up to the cloud); coming back falls.
+// Both are synthesized here, so there's nothing to license: three bright
+// glassy tones from an E major chord, like a confirmation. Leaving climbs
+// the chord (E G# B); coming back drops a fifth and lands on the third
+// (B E G#), so the two are told apart by ear.
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,41 +13,20 @@ import { fileURLToPath } from 'node:url'
 const RATE = 48000
 const out = join(dirname(fileURLToPath(import.meta.url)), '../Sources/WhatThePort/Resources/Sounds')
 
-// Deterministic noise, so the files only change when this script does.
-let seed = 7
-const noise = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x3fffffff) - 1
-
-/// A soft bell: a few inharmonic partials with a quick attack and a long tail.
+/// A bright, glassy tone: a clean fundamental, a little octave and twelfth,
+/// and a quick high "ting" that gives it its edge.
 function bell(buffer, start, frequency, gain, decay) {
-  const partials = [[1, 1], [2.0, 0.28], [3.01, 0.12], [4.17, 0.05]]
+  const partials = [[1, 1], [2.0, 0.22], [3.0, 0.07], [5.4, 0.06]]
   const first = Math.round(start * RATE)
   for (let i = first; i < buffer.length; i++) {
     const t = (i - first) / RATE
-    const attack = Math.min(1, t / 0.006)
+    const attack = Math.min(1, t / 0.003)
     let sample = 0
     for (const [ratio, level] of partials) {
       // Higher partials fade faster, as on a real bell.
-      sample += level * Math.sin(2 * Math.PI * frequency * ratio * t) * Math.exp(-t * decay * ratio ** 0.7)
+      sample += level * Math.sin(2 * Math.PI * frequency * ratio * t) * Math.exp(-t * decay * ratio ** 1.1)
     }
     buffer[i] += gain * attack * sample
-  }
-}
-
-/// Air moving: band-limited noise whose brightness sweeps up or down.
-function breath(buffer, start, length, gain, rising) {
-  const first = Math.round(start * RATE)
-  const count = Math.round(length * RATE)
-  let low = 0
-  let band = 0
-  for (let n = 0; n < count && first + n < buffer.length; n++) {
-    const p = n / count
-    const sweep = rising ? p : 1 - p
-    // A simple one-pole low-pass, minus a slower one, leaves a moving band.
-    const cutoff = 0.08 + 0.4 * sweep
-    low += cutoff * (noise() - low)
-    band += 0.12 * (low - band)
-    const envelope = Math.sin(Math.PI * p) ** 2
-    buffer[first + n] += gain * envelope * (low - band)
   }
 }
 
@@ -82,18 +62,22 @@ function wav(samples) {
   return Buffer.concat([header, data])
 }
 
-const E5 = 659.25
+const E6 = 1318.51
+const GS6 = 1661.22
+const B6 = 1975.53
 const B5 = 987.77
+const STEP = 0.085
 
 mkdirSync(out, { recursive: true })
-writeFileSync(join(out, 'cloud-leave.wav'), wav(render(1.1, (buffer) => {
-  breath(buffer, 0, 0.5, 0.35, true)
-  bell(buffer, 0.06, E5, 0.55, 6)
-  bell(buffer, 0.2, B5, 0.5, 5)
+writeFileSync(join(out, 'cloud-leave.wav'), wav(render(1.0, (buffer) => {
+  bell(buffer, 0, E6, 0.5, 9)
+  bell(buffer, STEP, GS6, 0.45, 9)
+  bell(buffer, STEP * 2, B6, 0.5, 5)
 })))
-writeFileSync(join(out, 'cloud-return.wav'), wav(render(1.1, (buffer) => {
-  breath(buffer, 0, 0.45, 0.3, false)
-  bell(buffer, 0.04, B5, 0.45, 6)
-  bell(buffer, 0.18, E5, 0.55, 5)
+writeFileSync(join(out, 'cloud-return.wav'), wav(render(1.0, (buffer) => {
+  bell(buffer, 0, B6, 0.42, 9)
+  bell(buffer, STEP, E6, 0.5, 9)
+  bell(buffer, STEP * 2, GS6, 0.5, 5)
+  bell(buffer, STEP * 2, B5, 0.18, 5) // a soft fifth under the landing note
 })))
 console.log(`Wrote cloud-leave.wav and cloud-return.wav to ${out}`)

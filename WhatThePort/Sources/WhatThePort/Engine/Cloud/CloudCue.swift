@@ -1,10 +1,10 @@
 import AppKit
 
-/// A short chime, and a tap on the trackpad, as sessions leave for the cloud
-/// and as their work comes back, so closing the lid feels like something
-/// happened. The leaving chime plays as the lid passes 45°, while the Mac can
-/// still make a sound. The trackpad only taps under a finger that's touching
-/// it, so it adds to the chime rather than replacing it.
+/// A short, bright three-note chime, and a tap on the trackpad, as sessions
+/// leave for the cloud and as their work comes back, so closing the lid feels
+/// like something happened. The leaving chime plays as the lid passes 45°,
+/// while the Mac can still make a sound. The trackpad only taps under a finger
+/// that's touching it, so it adds to the chime rather than replacing it.
 ///
 /// The sounds are synthesized by `scripts/make-cloud-sounds.mjs`.
 @MainActor
