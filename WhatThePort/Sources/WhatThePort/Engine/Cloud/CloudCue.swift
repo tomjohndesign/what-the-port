@@ -23,8 +23,9 @@ enum CloudCue {
 
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: Preferences.cloudSound) }
 
-    static func play(_ kind: Kind) {
-        guard isEnabled else { return }
+    /// `always` plays it whatever Settings says, for the rehearsal.
+    static func play(_ kind: Kind, always: Bool = false) {
+        guard always || isEnabled else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         guard let sound = sound(kind) else { return }
         sound.stop()

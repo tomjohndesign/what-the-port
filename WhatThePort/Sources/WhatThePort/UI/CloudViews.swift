@@ -83,13 +83,11 @@ struct CloudPane: View {
 
     @State private var boatKey = ""
     @State private var vercelToken = ""
-    @State private var claudeToken = ""
     @State private var test: TestState = .idle
     @State private var candidates: [LiveClaudeSession] = []
     @State private var vercelCLI: VercelCLIState = .checking
     @State private var hasClaudeToken = false
     @State private var hasProviderKey = false
-    @State private var copiedPrompt = false
 
     init() {}
 
@@ -123,20 +121,31 @@ struct CloudPane: View {
                     HStack(spacing: 12) {
                         SetupStatus(state: step.state)
                         SettingLabel(step.title, caption: step.detail)
-                        Spacer(minLength: 0)
+                        Spacer(minLength: 8)
+                        if let action = step.action {
+                            Button(action.label) { CloudSetup.run(action) }
+                                .help(L10n.text("Opens your terminal to do this step"))
+                        }
                     }
                 }
-                HStack(spacing: 10) {
-                    Text(setupSummary)
-                        .foregroundStyle(setupSteps.contains { $0.state == .needed } ? Theme.amber : Color.secondary)
-                    Spacer()
-                    Button(copiedPrompt ? L10n.text("Copied") : L10n.text("Copy setup prompt"), action: copySetupPrompt)
-                }
+                Text(setupSummary)
+                    .foregroundStyle(setupSteps.contains { $0.state == .needed } ? Theme.amber : Color.secondary)
             } header: {
                 Text(L10n.text("Setup"))
             } footer: {
-                Text(L10n.text("Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat."))
+                Text(L10n.text("Each button opens your terminal and does the step. You only approve the sign-in in your browser."))
                     .font(Theme.caption).foregroundStyle(.secondary)
+            }
+
+            if LidAngleSensor.isPresent {
+                Section {
+                    LidTryItView(threshold: $closingAngle)
+                } header: {
+                    Text(L10n.text("Try it"))
+                } footer: {
+                    Text(L10n.text("A rehearsal plays the chimes where the hand-over would start and where the work would come back. While it runs, closing the lid moves nothing."))
+                        .font(Theme.caption).foregroundStyle(.secondary)
+                }
             }
 
             Section {
@@ -186,12 +195,23 @@ struct CloudPane: View {
             }
 
             Section {
-                SecureField(L10n.text("Token"), text: $claudeToken, prompt: Text("sk-ant-oat…"))
-                    .onChange(of: claudeToken) { _, value in CloudKeychain.save(value, for: .claude); refreshKeys() }
+                // `claude setup-token` makes it; Get token runs that and saves the result, so nothing is pasted.
+                LabeledContent(L10n.text("Token")) {
+                    HStack(spacing: 8) {
+                        Text(hasClaudeToken ? L10n.text("Saved in the Keychain") : L10n.text("None yet")).foregroundStyle(.secondary)
+                        Button(hasClaudeToken ? L10n.text("Replace") : L10n.text("Get token")) { CloudSetup.run(.getClaudeToken) }
+                        if hasClaudeToken {
+                            Button(L10n.text("Remove")) {
+                                CloudKeychain.save("", for: .claude)
+                                refreshKeys()
+                            }
+                        }
+                    }
+                }
             } header: {
                 Text("Claude Code")
             } footer: {
-                Text(L10n.text("Run claude setup-token in a terminal and paste the token here. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back."))
+                Text(L10n.text("Get token runs claude setup-token in your terminal and saves the token it makes. It uses your Claude subscription, stays in the Keychain, goes to the cloud only during a hand-over and is deleted there when the work comes back."))
                     .font(Theme.caption).foregroundStyle(.secondary)
             }
 
@@ -203,9 +223,7 @@ struct CloudPane: View {
                                     : L10n.text("This Mac has no lid angle sensor, so the hand-over starts as it goes to sleep"))
                 }
                 .disabled(!LidAngleSensor.isPresent)
-                if lidAngle && LidAngleSensor.isPresent {
-                    LidAngleView(threshold: $closingAngle)
-                }
+
                 Toggle(isOn: $sound) {
                     SettingLabel(L10n.text("Play a sound"),
                                  caption: L10n.text("A chime as Claude leaves for the cloud and when its work comes back. A trackpad you're touching taps too."))
@@ -257,7 +275,6 @@ struct CloudPane: View {
         .onAppear {
             boatKey = CloudKeychain.read(.boat) ?? ""
             vercelToken = CloudKeychain.read(.vercel) ?? ""
-            claudeToken = CloudKeychain.read(.claude) ?? ""
             candidates = CloudHandoverCenter.candidates()
             refreshKeys()
         }
@@ -307,18 +324,8 @@ struct CloudPane: View {
         hasProviderKey = CloudKeychain.has(kind == .boat ? .boat : .vercel)
     }
 
-    private func copySetupPrompt() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(CloudSetup.agentPrompt(provider: kind), forType: .string)
-        copiedPrompt = true
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            copiedPrompt = false
-        }
-    }
-
     private func checkVercelCLI() async {
-        guard let cli = await Task.detached(operation: { VercelCLI.find() }).value else {
+        guard let cli = await Task.detached(operation: { VercelCLI.find(fresh: true) }).value else {
             vercelCLI = .notInstalled
             return
         }
@@ -339,20 +346,20 @@ struct CloudPane: View {
     }
 }
 
-/// A setup step's state as the app's colon of dots: two white dots when it's
-/// ready, amber when it needs you, outlined for a note, a spinner while checking.
+/// A setup step's state: the dot checkmark from onboarding when it's ready,
+/// amber dots when it needs you, outlined dots for a note, a spinner while checking.
 private struct SetupStatus: View {
     let state: CloudSetupStep.State
 
     var body: some View {
         Group {
             switch state {
-            case .ready: ColonStatus(status: .running, color: Theme.text1, dot: 5, gap: 4)
+            case .ready: OnboardingStatusMark(state: .success(""))
             case .needed: ColonStatus(status: .attention, color: Theme.amber, dot: 5, gap: 4)
             case .note: ColonStatus(status: .idle, color: Theme.text3, dot: 5, gap: 4)
-            case .checking: DotSpinner(size: 12, color: Theme.text2)
+            case .checking: DotSpinner(size: 14, color: Theme.text2)
             }
         }
-        .frame(width: 14)
+        .frame(width: 20)
     }
 }

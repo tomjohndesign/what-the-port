@@ -31,7 +31,7 @@ struct DotMatrixView: View {
 }
 
 enum OnboardingStep: Int, CaseIterable {
-    case welcome, leaks, tools, vercel, terminal, usage, done
+    case welcome, leaks, tools, vercel, terminal, cloud, usage, done
 }
 
 struct OnboardingView: View {
@@ -55,6 +55,9 @@ struct OnboardingView: View {
     @State private var heroGlyph: DotGlyph = .colon
     @State private var command = CommandLineTool.state
     @State private var commandError: String?
+    @AppStorage(Preferences.cloudEnabled) private var cloudEnabled = false
+    @State private var cloudCLI: CloudSetup.VercelCLI = .checking
+    @State private var cloudToken = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -111,6 +114,7 @@ struct OnboardingView: View {
         case .tools: return L10n.text("Your tools, at a glance.")
         case .vercel: return L10n.text("Vercel previews")
         case .terminal: return L10n.text("WTP TUI")
+        case .cloud: return L10n.text("Keep working with the lid shut")
         case .usage: return L10n.text("Help shape WhatThePort")
         case .done: return L10n.text("You’re set")
         }
@@ -123,6 +127,7 @@ struct OnboardingView: View {
         case .tools: return L10n.text("WhatThePort reads local session files and process info to put your servers in context.")
         case .vercel: return L10n.text("See the preview deployment for whatever branch each server is running. Optional.")
         case .terminal: return L10n.text("Type wtp in any terminal to browse, open and stop your servers, with the same details and Clean up. Optional.")
+        case .cloud: return L10n.text("Close the lid and Claude Code sessions that are working move to a Vercel Sandbox in your own account, then come back when you open it. Optional.")
         case .usage: return L10n.text("Share which features you use, once a day. Nothing about your servers, projects or Mac is included.")
         case .done: return L10n.text("The dots settle into the colon in your menu bar. Press ⌥⌘P any time to open it.")
         }
@@ -207,6 +212,40 @@ struct OnboardingView: View {
                 Button(L10n.text("You can remove it in Settings.")) { openWindow(id: "settings") }
                     .buttonStyle(.plain).font(OnboardingStyle.label).foregroundStyle(OnboardingStyle.secondary)
             }
+        case .cloud:
+            VStack(spacing: 18) {
+                OnboardingCard {
+                    OnboardingSummary(title: L10n.text("Cloud hand-over"), detail: L10n.format("%d of 2 ready", cloudReadyCount))
+                    RowDivider()
+                    OnboardingRow(title: L10n.text("Vercel CLI"), caption: L10n.text("Starts a Vercel Sandbox in your account")) {
+                        OnboardingConfirmation(state: cloudCLIState) {
+                            CloudSetup.run(cloudCLI == .notInstalled ? .installVercel : .signInToVercel)
+                        }
+                    }
+                    RowDivider()
+                    OnboardingRow(title: L10n.text("Claude Code token"), caption: L10n.text("Uses your Claude subscription in the cloud")) {
+                        OnboardingConfirmation(state: cloudToken ? .success("Saved") : .action("None yet", button: "Get token")) {
+                            CloudSetup.run(.getClaudeToken)
+                        }
+                    }
+                    RowDivider()
+                    OnboardingRow(title: L10n.text("Move Claude Code to the cloud when the lid closes")) {
+                        Toggle("", isOn: $cloudEnabled).labelsHidden().toggleStyle(.switch)
+                            .onChange(of: cloudEnabled) { _, _ in CloudHandoverCenter.shared.applySettings() }
+                    }
+                    .disabled(cloudReadyCount < 2 && !cloudEnabled)
+                }
+                Button(L10n.text("You only approve the sign-ins in your browser. You can change this in Settings.")) { openWindow(id: "settings") }
+                    .buttonStyle(.plain).font(OnboardingStyle.label).foregroundStyle(OnboardingStyle.secondary)
+            }
+            // Pick up sign-ins finished in the terminal while this step is showing.
+            .task {
+                while !Task.isCancelled {
+                    cloudToken = CloudKeychain.has(.claude)
+                    if case .signedIn = cloudCLI {} else { cloudCLI = await CloudSetup.checkVercelCLI(fresh: true) }
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            }
         case .usage:
             VStack(spacing: 18) {
                 OnboardingCard {
@@ -257,6 +296,19 @@ struct OnboardingView: View {
         case .other: return .action("Taken", button: "Replace…")
         case .unavailable: return .unavailable("Unavailable")
         }
+    }
+
+    private var cloudCLIState: OnboardingRowState {
+        switch cloudCLI {
+        case .checking: return .loading("Checking")
+        case .signedIn: return .success("Signed in")
+        case .signedOut: return .action("Signed out", button: "Sign in")
+        case .notInstalled: return .action("Not installed", button: "Install")
+        }
+    }
+
+    private var cloudReadyCount: Int {
+        (cloudToken ? 1 : 0) + ({ if case .signedIn = cloudCLI { return 1 }; return 0 }())
     }
 
     private var commandCaption: String {
@@ -335,6 +387,7 @@ struct OnboardingView: View {
         case .tools: heroGlyph = .prompt
         case .vercel: heroGlyph = .triangle
         case .terminal: heroGlyph = .cursor
+        case .cloud: heroGlyph = .cloud
         case .usage: heroGlyph = .bars
         case .done:
             // The celebration: spark, burst, fade, then settle into the colon.

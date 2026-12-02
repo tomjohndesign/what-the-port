@@ -140,6 +140,9 @@ enum SnapshotRenderer {
                          size: CGSize(width: 480, height: 620),
                          to: output.appendingPathComponent("\(name).png"))
         }
+        // The cloud step, with this Mac's real Vercel CLI and token state (read only).
+        renderWindow(OnboardingView(monitor: monitor, step: .cloud), size: CGSize(width: 480, height: 620),
+                     to: output.appendingPathComponent("cloud.png"))
         // What people updating from before usage sharing see.
         renderWindow(OnboardingView(monitor: monitor, step: .usage, usageOnly: true), size: CGSize(width: 480, height: 620),
                      to: output.appendingPathComponent("usage-after-update.png"))
