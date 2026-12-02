@@ -24,7 +24,8 @@ export function cloudPhases(progress: number) {
   const c = Math.min(enter, leave)
   const fold = ease(clamp(c / 0.45, 0, 1))
   const rise = ease(clamp((c - 0.58) / 0.2, 0, 1))
-  const fill = clamp((c - 0.76) / 0.24, 0, 1)
+  // The virtual screen fades in once the lid's outline has risen, and out as it folds away.
+  const fill = ease(clamp((c - 0.76) / 0.24, 0, 1))
   const edges = clamp((c - 0.45) / 0.2, 0, 1)
   return {
     fold,
@@ -35,7 +36,6 @@ export function cloudPhases(progress: number) {
     rise,
     fill,
     traced: clamp((rise - 0.9) / 0.1, 0, 1),
-    scan: fill > 0 && fill < 1 ? 1 : 0,
     light: 0.25 * edges + 0.2 * rise + 0.55 * fill,
   }
 }
@@ -116,12 +116,11 @@ export function CloudScene() {
         <DotGrid size={128} state="currentColor" />
       </div>
 
-      {/* The virtual lid: faint glass, then its screen filling in from the hinge up. */}
+      {/* The virtual lid: faint glass, then its screen fading in with the scroll. */}
       <div className={styles.virtualLid} style={{ left: x, top: y, width, height, borderRadius: `${radius}px ${radius}px 0 0`, ['--rise' as string]: v('rise') } as CSSProperties}>
-        <div className={styles.virtualScreen} style={{ clipPath: `inset(calc((1 - ${v('fill')}) * 100%) 0 0 0)` }}>
+        <div className={styles.virtualScreen} style={{ opacity: `calc(${v('fill')} * 0.92)` }}>
           <VirtualScreen />
         </div>
-        <div className={styles.virtualScan} style={{ top: `calc((1 - ${v('fill')}) * 100%)`, opacity: v('scan') }} />
         <div className={styles.virtualLines} style={{ opacity: `calc(${v('rise')} * 0.45)` }} />
       </div>
 

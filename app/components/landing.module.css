@@ -2164,7 +2164,6 @@
   width: 1310.4px;
   height: 819px;
   overflow: hidden;
-  opacity: 0.92;
   mix-blend-mode: screen;
   filter: saturate(0.6) brightness(1.06);
 }
@@ -2178,15 +2177,6 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-}
-
-.virtualScan {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, transparent, rgb(235 240 255 / 0.9), transparent);
-  box-shadow: 0 0 24px 6px rgb(200 214 255 / 0.5);
 }
 
 .virtualLines {
