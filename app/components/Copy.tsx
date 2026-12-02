@@ -63,6 +63,14 @@ const COMMANDS = [
   { name: 'wtp language de', detail: 'Set the Mac app’s language' },
 ]
 
+export function VercelMark({ size = 12, color = '#FFFFFF' }: { size?: number; color?: string }) {
+  return (
+    <svg width={size} height={size * 0.87} viewBox="0 0 76 65" aria-hidden>
+      <path d="M37.5 0L75 65H0L37.5 0Z" fill={color} />
+    </svg>
+  )
+}
+
 const FACTS = [
   { name: 'Native', detail: 'Swift, no Electron, no Dock icon.' },
   { name: 'Private', detail: 'Nothing leaves your Mac.' },
@@ -158,6 +166,20 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
             The terminal interface stays in English.
           </p>
           <a className={styles.github} href="/guides/change-app-language">About translations <span aria-hidden>↗</span></a>
+        </div>
+      )
+    case 6:
+      return (
+        <div className={styles.copy}>
+          <div className={styles.portLabel}>
+            <VercelMark size={12} />
+            <span className={styles.portLabelName}>Cloud</span>
+          </div>
+          <h2 className={styles.headline}>Close the lid. Your agents keep working.</h2>
+          <p className={styles.body}>
+            Claude Code sessions working in a terminal or in Conductor move to a Vercel Sandbox in your own account while
+            your Mac sleeps. Open the lid and their work comes back, as uncommitted changes or on its own branch.
+          </p>
         </div>
       )
     default:

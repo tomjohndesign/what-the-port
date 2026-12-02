@@ -41,6 +41,7 @@ const SECTION_VIEWS: View[] = [
   { name: 'list' },
   { name: 'list' },
   { name: 'list' },
+  { name: 'list' },
 ]
 
 // The Terminal section shows `wtp` instead, and the last section the dot matrix.
@@ -170,7 +171,11 @@ function Frame({ children, viewKey }: { children: ReactNode; viewKey: string }) 
 }
 
 // `language` shows the app's own translations, laid out right-to-left for Hebrew.
-export function AppPopover({ demo, language = 'en' }: { demo: Demo; language?: AppLanguageCode }) {
+// `cloud` shows the Cloud strip above the footer, as the app does while sessions
+// are moving to a cloud computer or working there.
+export type CloudState = 'starting' | 'working'
+
+export function AppPopover({ demo, language = 'en', cloud }: { demo: Demo; language?: AppLanguageCode; cloud?: CloudState }) {
   const { view, direction } = demo
   const l = localizer(language)
   const key =
@@ -182,7 +187,7 @@ export function AppPopover({ demo, language = 'en' }: { demo: Demo; language?: A
 
   let content: ReactNode
   if (view.name === 'detail') content = <DetailView demo={demo} server={demo.running.find((s) => s.port === view.port)!} l={l} />
-  else content = <ListView demo={demo} l={l} />
+  else content = <ListView demo={demo} l={l} cloud={cloud} />
 
   return (
     <Frame viewKey={key}>
@@ -255,7 +260,30 @@ function useFlash() {
   return [flash, trigger] as const
 }
 
-function ListView({ demo, l }: { demo: Demo; l: Localizer }) {
+// The app's Cloud strip (CloudViews.swift), with Vercel Sandbox as the provider.
+function CloudStrip({ state }: { state: CloudState }) {
+  const starting = state === 'starting'
+  return (
+    <div className={`${styles.popSection} ${styles.cloudStrip}`}>
+      {starting ? (
+        <FlickerSpinner grids={LOADING_GRIDS} variant="5x5" size={14} onColor="rgb(235 235 245 / 60%)" offColor="rgb(235 235 245 / 10%)" title="Starting" />
+      ) : (
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+          {['.....', '..##.', '.####', '#####', '.....'].flatMap((row, r) =>
+            row.split('').map((dot, c) => <circle key={`${r}${c}`} cx={c * 2.8 + 1.4} cy={r * 2.8 + 1.4} r={0.95} fill="rgb(235 235 245 / 60%)" opacity={dot === '#' ? 1 : 0.14} />),
+          )}
+        </svg>
+      )}
+      <span className={styles.cloudStripText}>
+        <span className={styles.popTitle}>{starting ? 'Starting Vercel Sandbox…' : 'Claude is working in Vercel Sandbox'}</span>
+        <span className={styles.cloudStripDetail}>Sessions: 2 · what-the-port, design-system</span>
+      </span>
+      {!starting && <span className={styles.chip}>Bring back</span>}
+    </div>
+  )
+}
+
+function ListView({ demo, l, cloud }: { demo: Demo; l: Localizer; cloud?: CloudState }) {
   const [flash, trigger] = useFlash()
   const cleaning = demo.view.name === 'cleanUp'
   const pausing = demo.view.name === 'pauseMany'
@@ -608,6 +636,8 @@ function ListView({ demo, l }: { demo: Demo; l: Localizer }) {
           </button>
         </div>
       ) : (
+        <>
+        {cloud && <CloudStrip state={cloud} />}
         <div className={`${styles.popSection} ${styles.popFooter}`}>
           <span className={styles.footerActions}>
             <button type="button" className={styles.chip} onClick={() => demo.go({ name: 'cleanUp' }, 1)}>
@@ -642,6 +672,7 @@ function ListView({ demo, l }: { demo: Demo; l: Localizer }) {
             <circle cx="12" cy="12" r="3" fill="none" stroke="rgb(235 235 245 / 70%)" strokeWidth="1.9" />
           </svg>
         </div>
+        </>
       )}
     </>
   )

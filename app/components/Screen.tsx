@@ -6,7 +6,7 @@ import { AppPopover, useDemo } from './App'
 import { SectionCopy } from './Copy'
 import { DotMatrix } from './DotMatrix'
 import { BatteryIcon, DotGrid, GitHubIcon, WifiIcon } from './icons'
-import { GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
+import { CLOUD, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
 import { useHeadlineLanguage } from './LanguageHeadline'
 import { TerminalWindow } from './Terminal'
 
@@ -75,7 +75,8 @@ export function Screen({ active, stars, onNavigate }: Props) {
         <div className={styles.headlines}>
           {SECTIONS.map((section, index) => (
             <section key={section.id} id={section.id} className={styles.headlineSection} data-section={index}>
-              <SectionCopy index={index} stars={stars} />
+              {/* The Cloud section's copy is on the virtual lid, since this lid closes. */}
+              {index !== CLOUD && <SectionCopy index={index} stars={stars} />}
             </section>
           ))}
         </div>
@@ -88,7 +89,7 @@ export function Screen({ active, stars, onNavigate }: Props) {
       <TerminalWindow visible={active === TERMINAL} desktop />
 
       <div className={styles.popoverShell} data-open={demo.open}>
-        <AppPopover demo={demo} language={active === TRANSLATIONS ? language : 'en'} />
+        <AppPopover demo={demo} language={active === TRANSLATIONS ? language : 'en'} cloud={active === CLOUD ? 'starting' : undefined} />
       </div>
 
       <nav className={styles.menuBar}>

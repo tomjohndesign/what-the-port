@@ -99,8 +99,52 @@
   width: 1346.8px;
   height: 862.68px;
   border-radius: 20.02px 20.02px 3.64px 3.64px;
+  /* Hinged at the bottom: the Cloud section folds it shut (CloudLid.tsx). */
+  transform-origin: 50% 100%;
+}
+
+/* The lid's screen side, and the aluminium back seen once it folds past upright. */
+.lidFace,
+.lidBack {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.lidFace {
   background-color: #08080a;
   box-shadow: #4a4b50 0 0 0 1.365px, #1c1c1f 0 0 0 2.73px;
+}
+
+.lidBack {
+  transform: rotateX(180deg);
+  background: linear-gradient(180deg, #4b4d53 0%, #2f3136 55%, #232428 100%);
+  box-shadow: inset 0 0 0 1.5px #6a6c72;
+}
+
+/* The display going to sleep as the lid shuts. */
+.lidSleep {
+  position: absolute;
+  left: 18.2px;
+  top: 20.02px;
+  width: 1310.4px;
+  height: 819px;
+  border-radius: 7.28px 7.28px 0 0;
+  background-color: #000;
+  opacity: var(--c-sleep, 0);
+  pointer-events: none;
+}
+
+/* The closed lid lying on the deck, drawn to the photo's outline. */
+.closedLid {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #3a3c41 65%, #2a2b2f 76%, #1d1e21 88%);
+  clip-path: polygon(23.8335% 65.5242%, 76.1665% 65.5242%, 76.797% 66.9355%, 81.5889% 86.4%, 18.0958% 86.4%, 23.2661% 67.1371%);
+  opacity: var(--c-closed, 0);
+  pointer-events: none;
 }
 
 .screenMask {
@@ -2032,5 +2076,132 @@
     animation: none;
     -webkit-mask-image: none;
     mask-image: none;
+  }
+}
+
+/* The Cloud strip above the popover's footer (CloudViews.swift) */
+.cloudStrip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+}
+
+.cloudStripText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.cloudStripDetail {
+  font-size: 11px;
+  line-height: 14px;
+  color: rgb(235 235 245 / 40%);
+}
+
+/* The Cloud section's scene (CloudLid.tsx), in the room's 2560×1600 space */
+.cloudScene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cloudDim {
+  position: absolute;
+  inset: 0;
+  background-color: rgb(3 5 10);
+}
+
+.cloudLight {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse 1200px 800px at 1279px 621px, rgb(190 205 255 / 0.26) 0%, rgb(150 170 240 / 0.09) 50%, transparent 100%),
+    radial-gradient(ellipse 1000px 300px at 1276px 1180px, rgb(190 205 255 / 0.2) 0%, transparent 100%);
+}
+
+.lidLogo {
+  position: absolute;
+  left: 1206px;
+  top: 1142px;
+  width: 140px;
+  height: 140px;
+  display: grid;
+  place-items: center;
+  color: #eef2ff;
+  transform: perspective(900px) rotateX(64deg);
+  filter: drop-shadow(0 0 22px rgb(200 214 255 / 0.8));
+}
+
+.virtualLid {
+  position: absolute;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgb(150 170 255 / calc(0.08 * var(--rise))) 0%, rgb(150 170 255 / calc(0.03 * var(--rise))) 100%);
+}
+
+.virtualScreen {
+  position: absolute;
+  left: 18.2px;
+  top: 20.02px;
+  width: 1310.4px;
+  height: 819px;
+  overflow: hidden;
+  opacity: 0.92;
+  mix-blend-mode: screen;
+  filter: saturate(0.6) brightness(1.06);
+}
+
+.virtualCopy {
+  position: absolute;
+  left: 56px;
+  top: 30px;
+  width: 560px;
+  height: 690px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.virtualScan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, rgb(235 240 255 / 0.9), transparent);
+  box-shadow: 0 0 24px 6px rgb(200 214 255 / 0.5);
+}
+
+.virtualLines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(180deg, rgb(200 214 255 / 0.05) 0px, rgb(200 214 255 / 0.05) 1px, transparent 1px, transparent 4px);
+}
+
+.cloudLines {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.shimmer {
+  animation: shimmerRound 5s linear infinite;
+}
+
+@keyframes shimmerRound {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: calc(-1 * var(--length));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
   }
 }
