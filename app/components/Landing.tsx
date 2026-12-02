@@ -291,6 +291,11 @@ function Footer() {
           </a>
         </nav>
       </div>
+      {/* Required by Vercel's trademark guidelines wherever their marks appear (vercel.com/geist/brands). */}
+      <p className={styles.footerLegal}>
+        Vercel, the Vercel design, Next.js and related marks, designs and logos are trademarks or registered trademarks of Vercel,
+        Inc. or its affiliates in the US and other countries.
+      </p>
     </footer>
   )
 }
