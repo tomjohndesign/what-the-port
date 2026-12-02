@@ -142,8 +142,9 @@ export function PaneIcon() {
 
 export function VercelIcon({ fill = '#FFFFFF', width = 12, height = 11 }: { fill?: string; width?: number; height?: number }) {
   return (
-    <svg width={width} height={height} viewBox="0 0 12 11" aria-hidden style={{ flexShrink: 0 }}>
-      <path d="M6 0.5 11.5 10.5H0.5Z" fill={fill} />
+    // Vercel's symbol, as in vercel.com/geist/brands (115 × 100).
+    <svg width={width} height={height} viewBox="0 0 115 100" aria-hidden style={{ flexShrink: 0 }}>
+      <path d="M57.5 0 115 100H0z" fill={fill} />
     </svg>
   )
 }

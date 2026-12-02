@@ -2050,7 +2050,8 @@
 
 .emptyState { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 0; }
 
-.languageHeadline { min-height: 2.2em; }
+/* Every translation fits on one line, so the body sits right under it. */
+.languageHeadline { min-height: 1lh; }
 .languageHeadline span {
   display: inline-block;
   animation: language-appear 350ms ease both;
@@ -2204,4 +2205,21 @@
   .shimmer {
     animation: none;
   }
+}
+
+/* A link under section copy is as wide as its label. */
+.copy > .github {
+  align-self: flex-start;
+}
+
+/* The Cloud section's label: Vercel's symbol and the product name. */
+.sandboxLabel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 500;
+  color: #ffffffcc;
 }
