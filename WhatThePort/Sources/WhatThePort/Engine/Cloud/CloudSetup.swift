@@ -17,7 +17,7 @@ enum CloudSetup {
     enum VercelCLI: Equatable { case checking, signedIn(String), signedOut, notInstalled }
 
     static func steps(provider: CloudProviderKind, vercelCLI: VercelCLI, hasProviderKey: Bool, hasClaudeToken: Bool,
-                      hasAngleSensor: Bool, hasExternalDisplay: Bool) -> [CloudSetupStep] {
+                      closingAngle: Int?, hasExternalDisplay: Bool) -> [CloudSetupStep] {
         var steps: [CloudSetupStep] = []
         switch provider {
         case .vercel:
@@ -49,7 +49,7 @@ enum CloudSetup {
                                state: .note))
         } else {
             steps.append(.init(id: "lid", title: L10n.text("Lid"),
-                               detail: hasAngleSensor ? L10n.text("Starts as the lid passes 45°") : L10n.text("Starts as the Mac goes to sleep"),
+                               detail: closingAngle.map { L10n.format("Starts as the lid passes %d°", $0) } ?? L10n.text("Starts as the Mac goes to sleep"),
                                state: .ready))
         }
         return steps

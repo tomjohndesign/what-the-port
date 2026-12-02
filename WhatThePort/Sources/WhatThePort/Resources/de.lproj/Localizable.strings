@@ -349,13 +349,17 @@
 "Lid" = "Deckel";
 "An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached." = "Ein externer Bildschirm hält den Mac bei geschlossenem Deckel wach, daher wird nichts verschoben, solange einer angeschlossen ist.";
 "Starts as the Mac goes to sleep" = "Beginnt, wenn der Mac in den Ruhezustand wechselt";
-"Starts as the lid passes 45°" = "Beginnt, wenn der Deckel 45° unterschreitet";
 "Steps left: %d" = "Verbleibende Schritte: %d";
 "Ready. Close the lid while Claude Code is working." = "Bereit. Schließe den Deckel, während Claude Code arbeitet.";
 "Ready. Turn it on above." = "Bereit. Schalte es oben ein.";
 "Copy setup prompt" = "Einrichtungs-Prompt kopieren";
 "Copied" = "Kopiert";
 "Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat." = "Füge den Prompt in Claude Code ein. Es prüft jeden Schritt, installiert und meldet an, was es kann, und führt dich durch den Rest. Tokens bleiben aus dem Chat heraus.";
+"Start as the lid closes" = "Beim Schließen des Deckels beginnen";
+"Start at" = "Beginnen bei";
+"%d°" = "%d°";
+"Lid now: %d°" = "Deckel jetzt: %d°";
+"Starts as the lid passes %d°" = "Beginnt, wenn der Deckel %d° unterschreitet";
 "Claude Code stayed on your Mac" = "Claude Code ist auf deinem Mac geblieben";
 "Add a Claude Code token in Settings → Cloud." = "Füge unter Einstellungen → Cloud ein Claude-Code-Token hinzu.";
 "Add your %@ key in Settings → Cloud." = "Füge deinen %@-Schlüssel unter Einstellungen → Cloud hinzu.";
@@ -393,7 +397,6 @@
 "Sessions working in the cloud: %d. Open the lid to bring them back." = "Sitzungen in der Cloud: %d. Klapp den Mac auf, um sie zurückzuholen.";
 "Sessions: %d" = "Sitzungen: %d";
 "Some work couldn't come back" = "Ein Teil der Arbeit konnte nicht zurückkommen";
-"Start as the lid passes 45°" = "Beginnen, wenn der Deckel 45° unterschreitet";
 "Team" = "Team";
 "Test connection" = "Verbindung testen";
 "The cloud provider didn't accept the key." = "Der Cloud-Anbieter hat den Schlüssel nicht akzeptiert.";

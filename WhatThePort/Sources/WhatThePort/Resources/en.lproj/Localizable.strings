@@ -349,13 +349,17 @@
 "Lid" = "Lid";
 "An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached." = "An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached.";
 "Starts as the Mac goes to sleep" = "Starts as the Mac goes to sleep";
-"Starts as the lid passes 45°" = "Starts as the lid passes 45°";
 "Steps left: %d" = "Steps left: %d";
 "Ready. Close the lid while Claude Code is working." = "Ready. Close the lid while Claude Code is working.";
 "Ready. Turn it on above." = "Ready. Turn it on above.";
 "Copy setup prompt" = "Copy setup prompt";
 "Copied" = "Copied";
 "Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat." = "Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat.";
+"Start as the lid closes" = "Start as the lid closes";
+"Start at" = "Start at";
+"%d°" = "%d°";
+"Lid now: %d°" = "Lid now: %d°";
+"Starts as the lid passes %d°" = "Starts as the lid passes %d°";
 "Claude Code stayed on your Mac" = "Claude Code stayed on your Mac";
 "Add a Claude Code token in Settings → Cloud." = "Add a Claude Code token in Settings → Cloud.";
 "Add your %@ key in Settings → Cloud." = "Add your %@ key in Settings → Cloud.";
@@ -393,7 +397,6 @@
 "Sessions working in the cloud: %d. Open the lid to bring them back." = "Sessions working in the cloud: %d. Open the lid to bring them back.";
 "Sessions: %d" = "Sessions: %d";
 "Some work couldn't come back" = "Some work couldn't come back";
-"Start as the lid passes 45°" = "Start as the lid passes 45°";
 "Team" = "Team";
 "Test connection" = "Test connection";
 "The cloud provider didn't accept the key." = "The cloud provider didn't accept the key.";

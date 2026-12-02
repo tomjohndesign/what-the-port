@@ -8,10 +8,10 @@ import IOKit.pwr_mgt
 ///
 /// - The lid angle sensor (16-inch MacBook Pro from 2019 and most Apple
 ///   silicon MacBooks) gives a head start: the hand-over begins as the lid
-///   passes 45°, before macOS starts to sleep.
+///   passes the angle set in Settings (45° by default), before macOS starts to sleep.
 /// - On every Mac, macOS announces sleep. If the lid is shut, the hand-over
 ///   runs then, and sleep waits for it (macOS allows up to 30 seconds).
-/// - Waking, or the lid rising past 60°, brings the work back.
+/// - Waking, or the lid rising 15° past that angle, brings the work back.
 ///
 /// Closing the lid with an external display attached doesn't sleep the Mac,
 /// so nothing moves then.
@@ -31,13 +31,28 @@ final class LidMonitor {
     private var lastAngle: Int?
     private var wakeObserver: NSObjectProtocol?
 
-    static let closingAngle = 45
-    static let openAngle = 60
+    nonisolated static let defaultClosingAngle = 45
+    /// The range Settings offers. Below 20° the Mac may already be asleep;
+    /// above 80° an ordinary tilt back would set it off.
+    nonisolated static let closingAngles = 20...80
+    /// Opening has to pass this far above the closing angle to bring the
+    /// work back, so a lid resting near the line doesn't send it back and forth.
+    nonisolated static let reopenMargin = 15
+
+    private(set) var closingAngle = defaultClosingAngle
+    private var openAngle: Int { closingAngle + Self.reopenMargin }
+
+    /// The start angle from Settings, kept in range.
+    nonisolated static var savedClosingAngle: Int {
+        let saved = UserDefaults.standard.integer(forKey: Preferences.cloudClosingAngle)
+        return saved == 0 ? defaultClosingAngle : min(max(saved, closingAngles.lowerBound), closingAngles.upperBound)
+    }
 
     var hasAngleSensor: Bool { angleSensor != nil }
 
-    func start(useAngle: Bool) {
+    func start(useAngle: Bool, closingAngle: Int = LidMonitor.savedClosingAngle) {
         stop()
+        self.closingAngle = closingAngle
         registerForSleep()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.onOpened?() }
@@ -74,9 +89,9 @@ final class LidMonitor {
         guard let angle = angleSensor?.angle() else { return }
         defer { lastAngle = angle }
         guard let previous = lastAngle else { return }
-        if previous >= Self.closingAngle, angle < Self.closingAngle, !Self.hasExternalDisplay {
+        if previous >= closingAngle, angle < closingAngle, !Self.hasExternalDisplay {
             onClosing?()
-        } else if previous <= Self.openAngle, angle > Self.openAngle {
+        } else if previous <= openAngle, angle > openAngle {
             onOpened?()
         }
     }

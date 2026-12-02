@@ -349,13 +349,17 @@
 "Lid" = "屏幕盖";
 "An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached." = "连接外接显示器时，合上屏幕 Mac 也不会睡眠，因此不会转移任何内容。";
 "Starts as the Mac goes to sleep" = "在 Mac 进入睡眠时开始";
-"Starts as the lid passes 45°" = "在屏幕盖低于 45° 时开始";
 "Steps left: %d" = "剩余步骤：%d";
 "Ready. Close the lid while Claude Code is working." = "已就绪。在 Claude Code 工作时合上屏幕即可。";
 "Ready. Turn it on above." = "已就绪。请在上方开启。";
 "Copy setup prompt" = "复制设置提示词";
 "Copied" = "已复制";
 "Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat." = "把提示词粘贴到 Claude Code 中。它会检查每一步，能安装和登录的会自行完成，其余的会一步步引导你。令牌不会进入对话。";
+"Start as the lid closes" = "合上屏幕时开始";
+"Start at" = "开始角度";
+"%d°" = "%d°";
+"Lid now: %d°" = "当前屏幕角度：%d°";
+"Starts as the lid passes %d°" = "在屏幕盖低于 %d° 时开始";
 "Claude Code stayed on your Mac" = "Claude Code 留在了你的 Mac 上";
 "Add a Claude Code token in Settings → Cloud." = "请在“设置 → 云端”中添加 Claude Code 令牌。";
 "Add your %@ key in Settings → Cloud." = "请在“设置 → 云端”中添加 %@ 密钥。";
@@ -393,7 +397,6 @@
 "Sessions working in the cloud: %d. Open the lid to bring them back." = "在云端工作的会话：%d。打开屏幕即可取回。";
 "Sessions: %d" = "会话：%d";
 "Some work couldn't come back" = "部分工作未能回来";
-"Start as the lid passes 45°" = "屏幕合到 45° 时开始";
 "Team" = "团队";
 "Test connection" = "测试连接";
 "The cloud provider didn't accept the key." = "云端提供商不接受该密钥。";

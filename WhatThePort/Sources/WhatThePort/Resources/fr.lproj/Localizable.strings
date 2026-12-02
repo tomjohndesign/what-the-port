@@ -349,13 +349,17 @@
 "Lid" = "Écran";
 "An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached." = "Un écran externe garde le Mac éveillé écran rabattu : rien ne part tant qu’il est branché.";
 "Starts as the Mac goes to sleep" = "Commence quand le Mac se met en veille";
-"Starts as the lid passes 45°" = "Commence quand l’écran passe sous 45°";
 "Steps left: %d" = "Étapes restantes : %d";
 "Ready. Close the lid while Claude Code is working." = "Prêt. Rabattez l’écran pendant que Claude Code travaille.";
 "Ready. Turn it on above." = "Prêt. Activez-le ci-dessus.";
 "Copy setup prompt" = "Copier le prompt de configuration";
 "Copied" = "Copié";
 "Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat." = "Collez le prompt dans Claude Code. Il vérifie chaque étape, installe et connecte ce qu’il peut, et vous guide pour le reste. Les jetons restent hors de la conversation.";
+"Start as the lid closes" = "Commencer en rabattant l’écran";
+"Start at" = "Commencer à";
+"%d°" = "%d°";
+"Lid now: %d°" = "Écran actuellement : %d°";
+"Starts as the lid passes %d°" = "Commence quand l’écran passe sous %d°";
 "Claude Code stayed on your Mac" = "Claude Code est resté sur votre Mac";
 "Add a Claude Code token in Settings → Cloud." = "Ajoutez un jeton Claude Code dans Réglages → Cloud.";
 "Add your %@ key in Settings → Cloud." = "Ajoutez votre clé %@ dans Réglages → Cloud.";
@@ -393,7 +397,6 @@
 "Sessions working in the cloud: %d. Open the lid to bring them back." = "Sessions au travail dans le cloud : %d. Ouvrez l’écran pour les rapatrier.";
 "Sessions: %d" = "Sessions : %d";
 "Some work couldn't come back" = "Une partie du travail n’a pas pu revenir";
-"Start as the lid passes 45°" = "Commencer quand l’écran passe sous 45°";
 "Team" = "Équipe";
 "Test connection" = "Tester la connexion";
 "The cloud provider didn't accept the key." = "Le fournisseur cloud n’a pas accepté la clé.";

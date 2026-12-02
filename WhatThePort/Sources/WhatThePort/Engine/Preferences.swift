@@ -55,8 +55,10 @@ enum Preferences {
     static let cloudProvider = "cloud.provider"
     static let cloudVercelTeam = "cloud.vercelTeam"
     static let cloudVercelProject = "cloud.vercelProject"
-    /// Start as the lid passes 45° on Macs with a lid angle sensor.
+    /// Start as the lid closes past `cloudClosingAngle` on Macs with a lid angle sensor.
     static let cloudLidAngle = "cloud.lidAngle"
+    /// The angle, in degrees, the lid has to close past for that.
+    static let cloudClosingAngle = "cloud.closingAngle"
     /// Open each session in the terminal again when it comes back.
     static let cloudReopen = "cloud.reopen"
     /// A chime (and a trackpad tap) as work leaves and comes back.
@@ -115,6 +117,7 @@ enum Preferences {
             cloudEnabled: false,
             cloudProvider: CloudProviderKind.vercel.rawValue,
             cloudLidAngle: true,
+            cloudClosingAngle: LidMonitor.defaultClosingAngle,
             cloudReopen: true,
             cloudSound: true,
         ])

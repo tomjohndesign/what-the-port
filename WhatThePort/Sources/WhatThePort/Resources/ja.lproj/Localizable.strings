@@ -349,13 +349,17 @@
 "Lid" = "ふた";
 "An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached." = "外部ディスプレイが接続されていると、ふたを閉じても Mac はスリープしないため、何も移動しません。";
 "Starts as the Mac goes to sleep" = "Mac がスリープするときに開始";
-"Starts as the lid passes 45°" = "ふたが 45° を下回ったときに開始";
 "Steps left: %d" = "残りのステップ: %d";
 "Ready. Close the lid while Claude Code is working." = "準備完了。Claude Code が作業中にふたを閉じてください。";
 "Ready. Turn it on above." = "準備完了。上でオンにしてください。";
 "Copy setup prompt" = "セットアップ用プロンプトをコピー";
 "Copied" = "コピーしました";
 "Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat." = "プロンプトを Claude Code に貼り付けてください。各ステップを確認し、できるものはインストールとサインインを行い、残りは手順を案内します。トークンはチャットに入りません。";
+"Start as the lid closes" = "ふたを閉じ始めたら開始";
+"Start at" = "開始角度";
+"%d°" = "%d°";
+"Lid now: %d°" = "現在のふた: %d°";
+"Starts as the lid passes %d°" = "ふたが %d° を下回ったときに開始";
 "Claude Code stayed on your Mac" = "Claude Code は Mac に残りました";
 "Add a Claude Code token in Settings → Cloud." = "設定 → クラウド で Claude Code のトークンを追加してください。";
 "Add your %@ key in Settings → Cloud." = "設定 → クラウド で %@ のキーを追加してください。";
@@ -393,7 +397,6 @@
 "Sessions working in the cloud: %d. Open the lid to bring them back." = "クラウドで作業中のセッション：%d。蓋を開けると戻ってきます。";
 "Sessions: %d" = "セッション：%d";
 "Some work couldn't come back" = "一部の作業を戻せませんでした";
-"Start as the lid passes 45°" = "蓋が 45° を下回ったら開始";
 "Team" = "チーム";
 "Test connection" = "接続をテスト";
 "The cloud provider didn't accept the key." = "クラウドプロバイダがキーを受け付けませんでした。";

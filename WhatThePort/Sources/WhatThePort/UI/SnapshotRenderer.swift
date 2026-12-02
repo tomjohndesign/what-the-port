@@ -55,7 +55,7 @@ enum SnapshotRenderer {
         }
 
         // The whole Cloud pane, which is taller than the Settings window.
-        renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1000),
+        renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1400),
                      to: output.appendingPathComponent("settings-cloud-full.png"))
         let previewStore = UserDefaults(suiteName: "dev.whattheport.snapshot")!
         let vercelPane = CloudPane(previewing: .boat, store: previewStore).formStyle(.grouped).font(Theme.body).frame(width: 540)

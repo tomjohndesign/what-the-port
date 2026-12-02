@@ -76,6 +76,7 @@ struct CloudPane: View {
     @AppStorage(Preferences.cloudVercelTeam) private var vercelTeam = ""
     @AppStorage(Preferences.cloudVercelProject) private var vercelProject = ""
     @AppStorage(Preferences.cloudLidAngle) private var lidAngle = true
+    @AppStorage(Preferences.cloudClosingAngle) private var closingAngle = LidMonitor.defaultClosingAngle
     @AppStorage(Preferences.cloudReopen) private var reopen = true
     @AppStorage(Preferences.cloudSound) private var sound = true
     @ObservedObject private var center = CloudHandoverCenter.shared
@@ -196,10 +197,14 @@ struct CloudPane: View {
 
             Section(L10n.text("When the lid closes")) {
                 Toggle(isOn: $lidAngle) {
-                    SettingLabel(L10n.text("Start as the lid passes 45°"),
-                                 caption: center.hasAngleSensor || !enabled
+                    SettingLabel(L10n.text("Start as the lid closes"),
+                                 caption: LidAngleSensor.isPresent
                                     ? L10n.text("Gives the hand-over a head start before the Mac sleeps")
                                     : L10n.text("This Mac has no lid angle sensor, so the hand-over starts as it goes to sleep"))
+                }
+                .disabled(!LidAngleSensor.isPresent)
+                if lidAngle && LidAngleSensor.isPresent {
+                    LidAngleView(threshold: $closingAngle)
                 }
                 Toggle(isOn: $sound) {
                     SettingLabel(L10n.text("Play a sound"),
@@ -258,6 +263,7 @@ struct CloudPane: View {
         }
         .onChange(of: enabled) { _, _ in center.applySettings() }
         .onChange(of: lidAngle) { _, _ in center.applySettings() }
+        .onChange(of: closingAngle) { _, _ in center.applySettings() }
         .onChange(of: provider) { _, _ in test = .idle; refreshKeys() }
         .task { await checkVercelCLI() }
         .task {
@@ -285,7 +291,7 @@ struct CloudPane: View {
         case .notInstalled: cli = .notInstalled
         }
         return CloudSetup.steps(provider: kind, vercelCLI: cli, hasProviderKey: hasProviderKey, hasClaudeToken: hasClaudeToken,
-                                hasAngleSensor: lidAngle && LidAngleSensor.isPresent,
+                                closingAngle: lidAngle && LidAngleSensor.isPresent ? closingAngle : nil,
                                 hasExternalDisplay: LidMonitor.hasExternalDisplay)
     }
 

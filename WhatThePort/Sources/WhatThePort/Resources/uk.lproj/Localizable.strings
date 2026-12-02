@@ -349,13 +349,17 @@
 "Lid" = "Кришка";
 "An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached." = "Зовнішній дисплей не дає Mac заснути із закритою кришкою, тож поки він під’єднаний, нічого не переміщується.";
 "Starts as the Mac goes to sleep" = "Починається, коли Mac засинає";
-"Starts as the lid passes 45°" = "Починається, коли кришка опускається нижче 45°";
 "Steps left: %d" = "Залишилося кроків: %d";
 "Ready. Close the lid while Claude Code is working." = "Готово. Закрийте кришку, поки Claude Code працює.";
 "Ready. Turn it on above." = "Готово. Увімкніть це вгорі.";
 "Copy setup prompt" = "Скопіювати промпт налаштування";
 "Copied" = "Скопійовано";
 "Paste the prompt into Claude Code. It checks each step, installs and signs in to what it can, and walks you through the rest. Tokens stay out of the chat." = "Вставте промпт у Claude Code. Він перевірить кожен крок, встановить і підключить що зможе, а з рештою проведе вас. Токени не потрапляють у чат.";
+"Start as the lid closes" = "Починати, коли кришка закривається";
+"Start at" = "Починати з";
+"%d°" = "%d°";
+"Lid now: %d°" = "Кришка зараз: %d°";
+"Starts as the lid passes %d°" = "Починається, коли кришка опускається нижче %d°";
 "Claude Code stayed on your Mac" = "Claude Code залишився на вашому Mac";
 "Add a Claude Code token in Settings → Cloud." = "Додайте токен Claude Code у Налаштуваннях → Хмара.";
 "Add your %@ key in Settings → Cloud." = "Додайте ключ %@ у Налаштуваннях → Хмара.";
@@ -393,7 +397,6 @@
 "Sessions working in the cloud: %d. Open the lid to bring them back." = "Сеансів працює в хмарі: %d. Відкрийте кришку, щоб їх повернути.";
 "Sessions: %d" = "Сеансів: %d";
 "Some work couldn't come back" = "Частину роботи не вдалося повернути";
-"Start as the lid passes 45°" = "Починати, коли кришка опускається нижче 45°";
 "Team" = "Команда";
 "Test connection" = "Перевірити з’єднання";
 "The cloud provider didn't accept the key." = "Хмарний постачальник не прийняв ключ.";
