@@ -87,9 +87,12 @@ function DeskStage({ stars }: { stars: number | null }) {
 
       // Headlines move on the eased curve. Each section gets its signed (--d) and absolute (--a)
       // distance from the middle; the CSS staggers, fades and blurs its parts from those.
-      track.style.setProperty('--p', eased.toFixed(4))
+      // Going into Cloud the lid folds shut, so the copy on it holds still and closes with it,
+      // then moves on unseen once the lid is shut.
+      const headline = eased > CLOUD - 1 && eased < CLOUD ? CLOUD - 1 : eased
+      track.style.setProperty('--p', headline.toFixed(4))
       sections.forEach((section, index) => {
-        const distance = eased - index
+        const distance = headline - index
         section.style.setProperty('--d', distance.toFixed(4))
         section.style.setProperty('--a', Math.abs(distance).toFixed(4))
       })
