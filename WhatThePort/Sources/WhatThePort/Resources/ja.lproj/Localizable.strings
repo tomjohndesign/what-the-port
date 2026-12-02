@@ -392,3 +392,6 @@
 "Signed in as %@" = "%@ としてサインイン中";
 "Vercel CLI" = "Vercel CLI";
 "Vercel didn't create the sandbox" = "Vercel がサンドボックスを作成しませんでした";
+"Starting %@…" = "%@ を起動中…";
+"Copying %@…" = "%@ をコピー中…";
+"Starting Claude…" = "Claude を起動中…";

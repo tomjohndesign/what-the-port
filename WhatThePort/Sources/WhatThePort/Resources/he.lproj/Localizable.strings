@@ -392,3 +392,6 @@
 "Signed in as %@" = "מחובר בתור ⁦%@⁩";
 "Vercel CLI" = "Vercel CLI";
 "Vercel didn't create the sandbox" = "Vercel לא יצר את ארגז החול";
+"Starting %@…" = "מפעיל את %@…";
+"Copying %@…" = "מעתיק את %@…";
+"Starting Claude…" = "מפעיל את Claude…";

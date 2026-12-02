@@ -43,6 +43,15 @@ final class CloudHandoverCenter: ObservableObject {
 
     @Published private(set) var handovers: [Handover] = []
     @Published private(set) var phase: Phase = .idle
+
+    /// What a hand-over is doing right now, for the popover's Cloud strip.
+    enum Step: Equatable {
+        case starting
+        case copying(project: String)
+        case launching
+    }
+
+    @Published private(set) var step: Step?
     /// The last thing that went wrong, shown in Settings and the popover.
     @Published private(set) var problem: String?
 
@@ -175,6 +184,7 @@ final class CloudHandoverCenter: ObservableObject {
         // Nothing on the Mac stops until the cloud computer answers, so a
         // wrong key or no network leaves every session where it was.
         let machine: CloudMachine
+        step = .starting
         do {
             machine = try await provider.wake(existing: machines[kind.rawValue], name: "whattheport")
             machines[kind.rawValue] = machine
@@ -213,6 +223,7 @@ final class CloudHandoverCenter: ObservableObject {
                 handovers.append(handover)
                 save()
                 let pending = handover
+                step = .copying(project: (root as NSString).lastPathComponent)
                 let bundle = try await Task.detached { try Self.bundle(for: pending, token: token) }.value
                 handover.machine = machine
                 try await provider.upload(archive: bundle, into: CloudScripts.inbox(id), on: machine)
@@ -223,6 +234,7 @@ final class CloudHandoverCenter: ObservableObject {
                     throw CloudError.commandFailed(String(setup.output.suffix(400)))
                 }
                 handover.remoteRoot = remoteRoot
+                step = .launching
                 for index in handover.sessions.indices {
                     let session = handover.sessions[index]
                     let directory = session.subpath.isEmpty ? remoteRoot : remoteRoot + "/" + session.subpath
@@ -244,6 +256,7 @@ final class CloudHandoverCenter: ObservableObject {
                 problem = error.localizedDescription
             }
         }
+        step = nil
         phase = handovers.isEmpty ? .idle : .inCloud
         if !started.isEmpty {
             AlertCenter.shared.announceHandover(count: started.flatMap(\.sessions).count, provider: kind.name)
@@ -431,6 +444,7 @@ final class CloudHandoverCenter: ObservableObject {
     // MARK: - State
 
     private func fail(_ error: Error) {
+        step = nil
         problem = error.localizedDescription
         phase = handovers.isEmpty ? .idle : .inCloud
     }

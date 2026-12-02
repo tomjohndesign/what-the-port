@@ -46,7 +46,13 @@ struct CloudStrip: View {
 
     private var title: String {
         switch center.phase {
-        case .leaving: return L10n.format("Moving Claude Code to %@…", providerName)
+        case .leaving:
+            switch center.step {
+            case .starting: return L10n.format("Starting %@…", providerName)
+            case .copying(let project): return L10n.format("Copying %@…", project)
+            case .launching: return L10n.text("Starting Claude…")
+            case nil: return L10n.format("Moving Claude Code to %@…", providerName)
+            }
         case .returning: return L10n.text("Bringing work back…")
         case .idle, .inCloud:
             if center.handovers.contains(where: { $0.state == .failed }) { return L10n.text("Some work couldn't come back") }

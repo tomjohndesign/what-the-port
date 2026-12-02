@@ -392,3 +392,6 @@
 "Signed in as %@" = "已登录为 %@";
 "Vercel CLI" = "Vercel CLI";
 "Vercel didn't create the sandbox" = "Vercel 未能创建沙盒";
+"Starting %@…" = "正在启动 %@…";
+"Copying %@…" = "正在复制 %@…";
+"Starting Claude…" = "正在启动 Claude…";

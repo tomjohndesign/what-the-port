@@ -392,3 +392,6 @@
 "Signed in as %@" = "Ви ввійшли як %@";
 "Vercel CLI" = "Vercel CLI";
 "Vercel didn't create the sandbox" = "Vercel не створив пісочницю";
+"Starting %@…" = "Запускаємо %@…";
+"Copying %@…" = "Копіюємо %@…";
+"Starting Claude…" = "Запускаємо Claude…";

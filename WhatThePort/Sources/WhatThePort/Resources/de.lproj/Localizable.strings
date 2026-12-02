@@ -392,3 +392,6 @@
 "Signed in as %@" = "Angemeldet als %@";
 "Vercel CLI" = "Vercel CLI";
 "Vercel didn't create the sandbox" = "Vercel hat die Sandbox nicht erstellt";
+"Starting %@…" = "%@ wird gestartet…";
+"Copying %@…" = "%@ wird kopiert…";
+"Starting Claude…" = "Claude wird gestartet…";
