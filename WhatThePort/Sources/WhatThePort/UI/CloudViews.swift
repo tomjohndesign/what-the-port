@@ -72,7 +72,7 @@ struct CloudStrip: View {
 
 struct CloudPane: View {
     @AppStorage(Preferences.cloudEnabled) private var enabled = false
-    @AppStorage(Preferences.cloudProvider) private var provider = CloudProviderKind.boat.rawValue
+    @AppStorage(Preferences.cloudProvider) private var provider = CloudProviderKind.vercel.rawValue
     @AppStorage(Preferences.cloudVercelTeam) private var vercelTeam = ""
     @AppStorage(Preferences.cloudVercelProject) private var vercelProject = ""
     @AppStorage(Preferences.cloudLidAngle) private var lidAngle = true
@@ -92,7 +92,7 @@ struct CloudPane: View {
     /// Snapshot mode: shows `provider` without touching the app's settings.
     init(previewing provider: CloudProviderKind, store: UserDefaults) {
         store.set(provider.rawValue, forKey: Preferences.cloudProvider)
-        _provider = AppStorage(wrappedValue: CloudProviderKind.boat.rawValue, Preferences.cloudProvider, store: store)
+        _provider = AppStorage(wrappedValue: CloudProviderKind.vercel.rawValue, Preferences.cloudProvider, store: store)
     }
 
     enum VercelCLIState: Equatable { case checking, signedIn(String), signedOut, notInstalled }
@@ -102,7 +102,7 @@ struct CloudPane: View {
 
     enum TestState: Equatable { case idle, testing, passed, failed(String) }
 
-    private var kind: CloudProviderKind { CloudProviderKind(rawValue: provider) ?? .boat }
+    private var kind: CloudProviderKind { CloudProviderKind(rawValue: provider) ?? .vercel }
 
     var body: some View {
         Form {

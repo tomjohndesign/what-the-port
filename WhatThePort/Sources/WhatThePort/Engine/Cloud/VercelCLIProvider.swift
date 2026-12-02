@@ -106,20 +106,56 @@ struct VercelCLI {
 
     private static func lookUp() -> VercelCLI? {
         let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+        // Interactive first: many people add ~/.local/bin, npm's or pnpm's
+        // folder to PATH in .zshrc, which a non-interactive login shell skips.
+        for flags in ["-ilc", "-lc"] {
+            if let (executable, path) = askShell(shell, flags: flags) { return cli(executable, path: path) }
+        }
+        // Where installers usually put it, for shells that can't be asked.
+        let home = NSHomeDirectory()
+        let folders = [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", home + "/homebrew/bin",
+                       home + "/.npm-global/bin", home + "/Library/pnpm", home + "/.bun/bin", home + "/.volta/bin", home + "/.yarn/bin"]
+        guard let executable = folders.map({ $0 + "/vercel" }).first(where: FileManager.default.isExecutableFile(atPath:)) else { return nil }
+        // `vercel` is a Node script, so Node has to be on its PATH too: it's
+        // usually beside the script's real location or in one of these folders.
+        let real = (try? FileManager.default.destinationOfSymbolicLink(atPath: executable))
+            .map { URL(fileURLWithPath: $0, relativeTo: URL(fileURLWithPath: executable).deletingLastPathComponent()).standardizedFileURL.path }
+        let path = ([real.map { ($0 as NSString).deletingLastPathComponent }].compactMap { $0 } + folders + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+            .joined(separator: ":")
+        return cli(executable, path: path)
+    }
+
+    private static func cli(_ executable: String, path: String) -> VercelCLI {
+        VercelCLI(executable: executable,
+                  environment: ["PATH": path, "HOME": NSHomeDirectory(), "USER": NSUserName(), "LANG": "en_US.UTF-8"])
+    }
+
+    /// The shell's answer for `command -v vercel` and its PATH. An interactive
+    /// shell can print a prompt or plugin output too, so the answers are
+    /// marked, and a shell that takes more than 10 seconds is given up on.
+    private static func askShell(_ shell: String, flags: String) -> (String, String)? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-lc", "command -v vercel; printf '%s' \"$PATH\""]
+        process.arguments = [flags, "printf '\\n@wtp-cli=%s\\n@wtp-path=%s\\n' \"$(command -v vercel)\" \"$PATH\""]
+        process.environment = ProcessInfo.processInfo.environment.merging(["TERM": "dumb"]) { $1 }
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
+        let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: killer)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        killer.cancel()
         let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
-        guard lines.count >= 2, lines[0].hasPrefix("/"), FileManager.default.isExecutableFile(atPath: lines[0]) else { return nil }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return VercelCLI(executable: lines[0], environment: ["PATH": lines.last!, "HOME": home, "USER": NSUserName(), "LANG": "en_US.UTF-8"])
+        func value(_ key: String) -> String? {
+            lines.last { $0.hasPrefix(key) }.map { String($0.dropFirst(key.count)) }
+        }
+        guard let executable = value("@wtp-cli="), executable.hasPrefix("/"),
+              FileManager.default.isExecutableFile(atPath: executable),
+              let path = value("@wtp-path="), !path.isEmpty else { return nil }
+        return (executable, path)
     }
 
     /// The account the CLI is signed in to, or nil when signed out. Signed
