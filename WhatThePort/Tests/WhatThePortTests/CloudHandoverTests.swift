@@ -264,4 +264,23 @@ struct CloudHandoverTests {
             #expect(sound.duration > 0.5 && sound.duration < 2)
         }
     }
+
+    @Test func aSessionRunningACommandStillCountsAsWorking() throws {
+        // A shell started now, as a command Claude runs would be.
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        shell.arguments = ["-c", "sleep 5"]
+        let before = Date()
+        try shell.run()
+        defer { shell.terminate() }
+        let me = getpid()
+        #expect(LiveAgentSessions.isRunningCommand(me, startedAfter: before.addingTimeInterval(-3)))
+        // A shell from long before the session went idle is a server left running, not a command.
+        #expect(!LiveAgentSessions.isRunningCommand(me, startedAfter: before.addingTimeInterval(60)))
+        #expect(LiveAgentSessions.isShell("/bin/zsh") && LiveAgentSessions.isShell("/opt/homebrew/bin/bash"))
+        #expect(!LiveAgentSessions.isShell("/opt/homebrew/bin/node"))
+        let json = Data(#"{"pid":1,"sessionId":"a","cwd":"/x","status":"idle","statusUpdatedAt":1796229865421}"#.utf8)
+        let parsed = try #require(LiveAgentSessions.parse(json, isAlive: { _ in true }, harness: { _, _ in .terminal }))
+        #expect(parsed.statusSince == Date(timeIntervalSince1970: 1796229865.421))
+    }
 }

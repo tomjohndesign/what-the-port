@@ -6,7 +6,7 @@ import styles from './landing.module.css'
 import { AppPopover, useDemo } from './App'
 import { SectionCopy } from './Copy'
 import { DotMatrix } from './DotMatrix'
-import { AppleIcon, DotGrid } from './icons'
+import { DotGrid } from './icons'
 import { Screen } from './Screen'
 import { AUTHOR_URL, CLOUD, DOWNLOAD_URL, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
 import { useHeadlineLanguage } from './LanguageHeadline'
@@ -110,8 +110,6 @@ function DeskStage({ stars }: { stars: number | null }) {
       scene.style.transform = `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`
       stage.style.setProperty('--lid-top', `${view.y + LID_TOP * view.scale}px`)
       // The top bar lines up with the laptop screen's edges.
-      stage.style.setProperty('--screen-left', `${view.x + SCREEN.x * view.scale}px`)
-      stage.style.setProperty('--screen-right', `${window.innerWidth - (view.x + (SCREEN.x + SCREEN.width) * view.scale)}px`)
       scene.dataset.ready = 'true'
       update()
     }
@@ -182,10 +180,6 @@ function DeskStage({ stars }: { stars: number | null }) {
         </div>
         <div className={styles.brandSlot}>
           <Brand dark={SECTIONS[active].logo === 'dark'} />
-          <a className={`${styles.download} ${styles.headerDownload}`} href={DOWNLOAD_URL} download onClick={() => track('Download', { location: 'header' })}>
-            <AppleIcon />
-            Download
-          </a>
         </div>
       </div>
     </div>
@@ -291,11 +285,6 @@ function Footer() {
           </a>
         </nav>
       </div>
-      {/* Required by Vercel's trademark guidelines wherever their marks appear (vercel.com/geist/brands). */}
-      <p className={styles.footerLegal}>
-        Vercel, the Vercel design, Next.js and related marks, designs and logos are trademarks or registered trademarks of Vercel,
-        Inc. or its affiliates in the US and other countries.
-      </p>
     </footer>
   )
 }

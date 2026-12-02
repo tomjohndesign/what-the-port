@@ -149,6 +149,8 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
             Claude Code sessions working in a terminal or in Conductor move to a Vercel Sandbox in your own account while
             your Mac sleeps. Open the lid and their work comes back, as uncommitted changes or on its own branch.
           </p>
+          {/* Vercel's brand guidelines ask for this wherever their mark is used (vercel.com/geist/brands). */}
+          <p className={styles.trademark}>Vercel and the Vercel logo are trademarks of Vercel, Inc.</p>
         </div>
       )
     default:
