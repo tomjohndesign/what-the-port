@@ -11,7 +11,7 @@ import { Screen } from './Screen'
 import { AUTHOR_URL, CLOUD, DOWNLOAD_URL, GET_IT, GITHUB_URL, SECTIONS, TERMINAL, TRANSLATIONS } from './sections'
 import { useHeadlineLanguage } from './LanguageHeadline'
 import { TerminalWindow } from './Terminal'
-import { CloudScene, applyCloudPhases, cloudPhases, inTheCloud } from './CloudLid'
+import { CloudScene, LID_SECONDS, applyCloudPhases, cloudPhases, inTheCloud, lidTarget } from './CloudLid'
 
 // Scene geometry, in the 2560×1600 space the room photos and laptop were composed in (Paper boards 22–26).
 const SCENE = { width: 2560, height: 1600 }
@@ -26,6 +26,30 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2
 // Each section holds still for most of its scroll distance, then moves quickly to the next.
 const HOLD = 0.3
 const transition = (fraction: number) => easeInOutCubic(clamp((fraction - HOLD) / (1 - 2 * HOLD), 0, 1))
+// How many screen heights of scrolling each step to the next section takes. The steps
+// into and out of Cloud get twice as long, so the lid closes and opens at a pace you
+// can follow however fast you scroll, instead of snapping shut in a flick.
+const STEPS = SECTIONS.slice(1).map((_, step) => (step + 1 === CLOUD || step === CLOUD ? 2 : 1))
+// Where each section sits down the track, in screen heights.
+const sectionAt = (index: number) => STEPS.slice(0, index).reduce((sum, length) => sum + length, 0)
+const TRACK = sectionAt(SECTIONS.length - 1) + 1
+
+/// Section progress (1.5 is halfway from the second section to the third) from how many
+/// screen heights down the track you've scrolled.
+function progressAt(screens: number) {
+  let left = Math.max(screens, 0)
+  for (let step = 0; step < STEPS.length; step++) {
+    if (left < STEPS[step]) return step + left / STEPS[step]
+    left -= STEPS[step]
+  }
+  return SECTIONS.length - 1
+}
+
+// The room behind follows the copy a beat later, so a section change reads as one wave.
+const ROOM_LAG = 0.06
+// The scene chases the scroll position rather than sticking to it, settling over about
+// a third of a second, so a flick of the wheel eases out instead of stopping dead.
+const SETTLE = 0.1
 
 // Zoom from the viewport's height so narrowing the window crops the room instead of shrinking
 // the laptop; only shrink once the lid itself would no longer fit across. Then pan to keep the
@@ -75,12 +99,16 @@ function DeskStage({ stars }: { stars: number | null }) {
     const scene = sceneRef.current
     if (!track || !stage || !scene) return
     const sections = Array.from(track.querySelectorAll<HTMLElement>('[data-section]'))
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let frame = 0
+    let shown = 0
+    let last = 0
+    // How far the lid has shut, which moves towards where the scroll says at no more than its top speed.
+    let lid = 0
 
-    const update = () => {
-      frame = 0
-      const vh = window.innerHeight
-      const progress = clamp(-track.getBoundingClientRect().top / vh, 0, SECTIONS.length - 1)
+    const scrolled = () => progressAt(-track.getBoundingClientRect().top / window.innerHeight)
+
+    const render = (progress: number, step = Infinity) => {
       const base = Math.floor(progress)
       const moving = transition(progress - base)
       const eased = base + moving
@@ -100,13 +128,33 @@ function DeskStage({ stars }: { stars: number | null }) {
       // Rooms only cross-fade; the scene itself never moves.
       roomRefs.current.forEach((room, index) => {
         if (!room) return
-        room.style.opacity = (index <= base ? 1 : index === base + 1 ? moving : 0).toFixed(3)
+        const incoming = transition(progress - base - ROOM_LAG)
+        room.style.opacity = (index <= base ? 1 : index === base + 1 ? incoming : 0).toFixed(3)
       })
 
-      // The Cloud section closes the lid and raises the virtual one, on the raw scroll position.
-      applyCloudPhases(scene, lidRef.current, cloudPhases(progress))
+      // The Cloud section closes the lid and raises the virtual one, on the scroll position.
+      const wanted = lidTarget(progress)
+      const reach = step / LID_SECONDS
+      lid = reduceMotion.matches ? wanted : clamp(wanted, lid - reach, lid + reach)
+      applyCloudPhases(scene, lidRef.current, cloudPhases(progress, lid))
 
       setActive(Math.round(progress))
+    }
+
+    const tick = (now: number) => {
+      const target = scrolled()
+      const step = Math.min(now - last, 64) / 1000
+      last = now
+      shown += (target - shown) * (1 - Math.exp(-step / SETTLE))
+      // Jumps (a link to a section, a resize) land at once; so does everything with Reduce Motion.
+      if (Math.abs(target - shown) < 0.0005 || Math.abs(target - shown) > 1.5 || reduceMotion.matches) shown = target
+      render(shown, step)
+      frame = shown === target && lid === lidTarget(shown) ? 0 : requestAnimationFrame(tick)
+    }
+    const update = () => {
+      if (frame) return
+      last = performance.now()
+      frame = requestAnimationFrame(tick)
     }
     const layout = () => {
       const view = camera(window.innerWidth, window.innerHeight)
@@ -114,11 +162,12 @@ function DeskStage({ stars }: { stars: number | null }) {
       stage.style.setProperty('--lid-top', `${view.y + LID_TOP * view.scale}px`)
       // The top bar lines up with the laptop screen's edges.
       scene.dataset.ready = 'true'
-      update()
+      cancelAnimationFrame(frame)
+      frame = 0
+      shown = scrolled()
+      render(shown)
     }
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update)
-    }
+    const onScroll = update
 
     layout()
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -133,7 +182,7 @@ function DeskStage({ stars }: { stars: number | null }) {
   const navigate = useCallback((index: number, instant = false) => {
     const track = trackRef.current
     if (!track) return
-    const top = track.getBoundingClientRect().top + window.scrollY + index * window.innerHeight
+    const top = track.getBoundingClientRect().top + window.scrollY + sectionAt(index) * window.innerHeight
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     window.scrollTo({ top, behavior: reduce || instant ? 'auto' : 'smooth' })
   }, [])
@@ -152,7 +201,7 @@ function DeskStage({ stars }: { stars: number | null }) {
   }, [navigate])
 
   return (
-    <div ref={trackRef} className={styles.track} style={{ height: `${SECTIONS.length * 100}vh` }}>
+    <div ref={trackRef} className={styles.track} style={{ height: `${TRACK * 100}vh` }}>
       <div ref={stageRef} className={styles.stage}>
         <div ref={sceneRef} className={styles.scene}>
           {SECTIONS.map((section, index) => (
@@ -168,6 +217,8 @@ function DeskStage({ stars }: { stars: number | null }) {
           <div className={styles.contactShadow} />
           <div className={styles.laptopBase} />
           <div className={styles.closedLid} />
+          {/* Under the lid, so the lid covers the virtual screen as it folds down over it. */}
+          <CloudScene />
           <div ref={lidRef} className={styles.lid}>
             <div className={styles.lidFace}>
               <div className={styles.screenMask}>
@@ -178,8 +229,10 @@ function DeskStage({ stars }: { stars: number | null }) {
               <div className={styles.glare} />
             </div>
             <div className={styles.lidBack} />
+            <div className={styles.lidEdge} data-edge="top" />
+            <div className={styles.lidEdge} data-edge="left" />
+            <div className={styles.lidEdge} data-edge="right" />
           </div>
-          <CloudScene />
         </div>
         <div className={styles.brandSlot}>
           <Brand dark={SECTIONS[active].logo === 'dark'} />
