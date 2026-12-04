@@ -111,19 +111,40 @@ enum ProcessControl {
         return abs(snapshot.startTime.timeIntervalSince(startedAt)) < 1
     }
 
-    private static func isPortFree(_ port: Int) -> Bool {
-        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard socket >= 0 else { return true }
-        defer { close(socket) }
+    /// A port is free only when nothing accepts on either loopback address.
+    /// Vite and other Node servers bound to "localhost" often listen on ::1
+    /// alone, so checking 127.0.0.1 by itself reports them as gone too early.
+    static func isPortFree(_ port: Int) -> Bool {
+        !acceptsIPv4(port) && !acceptsIPv6(port)
+    }
+
+    private static func acceptsIPv4(_ port: Int) -> Bool {
         var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = in_port_t(UInt16(port).bigEndian)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return connects(AF_INET, to: &address)
+    }
+
+    private static func acceptsIPv6(_ port: Int) -> Bool {
+        var address = sockaddr_in6()
+        address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        address.sin6_family = sa_family_t(AF_INET6)
+        address.sin6_port = in_port_t(UInt16(port).bigEndian)
+        address.sin6_addr = in6addr_loopback
+        return connects(AF_INET6, to: &address)
+    }
+
+    private static func connects<Address>(_ family: Int32, to address: inout Address) -> Bool {
+        let socket = Darwin.socket(family, SOCK_STREAM, 0)
+        guard socket >= 0 else { return false }
+        defer { close(socket) }
         let result = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                connect(socket, $0, socklen_t(MemoryLayout<Address>.size))
             }
         }
-        return result != 0
+        return result == 0
     }
 }
