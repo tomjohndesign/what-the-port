@@ -17,4 +17,14 @@ if [[ "${DEVELOPER_DIR_ACTIVE}" == "/Library/Developer/CommandLineTools"* && -d 
     )
 fi
 
-exec swift test --jobs 4 ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} "$@"
+# Run serially by default so tests that spawn subprocesses or wait on sockets
+# never starve Swift Concurrency's cooperative thread pool on 3-core CI runners.
+PARALLEL_FLAGS=(--no-parallel)
+for arg in "$@"; do
+    if [[ "$arg" == "--parallel" || "$arg" == "--no-parallel" ]]; then
+        PARALLEL_FLAGS=()
+        break
+    fi
+done
+
+exec swift test --jobs 4 ${PARALLEL_FLAGS[@]+"${PARALLEL_FLAGS[@]}"} ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} "$@"
