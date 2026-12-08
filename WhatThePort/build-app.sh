@@ -10,7 +10,7 @@ if [[ "${1:-}" != "" && "${1:-}" != "--release" ]]; then
     echo "Usage: $0 [--release]" >&2
     exit 1
 fi
-if [[ -f update-config.env ]]; then
+if [[ -z "${CI:-}" && -f update-config.env ]]; then
     source update-config.env
 fi
 export SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}"
