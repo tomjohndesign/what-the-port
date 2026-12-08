@@ -6,7 +6,7 @@ import { JsonLd } from '../../components/JsonLd'
 import { OG_IMAGE, SITE_NAME, getGuide, getGuides, readingMinutes, renderMarkdown } from '@/lib/content'
 import { article } from '@/lib/structured-data'
 
-type Props = { params: { slug: string } }
+type Props = { params: Promise<{ slug: string }> }
 
 export const dynamicParams = false
 
@@ -14,8 +14,9 @@ export function generateStaticParams() {
   return getGuides().map((guide) => ({ slug: guide.slug }))
 }
 
-export function generateMetadata({ params }: Props): Metadata {
-  const guide = getGuide(params.slug)
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params
+  const guide = getGuide(slug)
   if (!guide) return {}
   const url = `/guides/${guide.slug}`
   return {
@@ -37,11 +38,15 @@ export function generateMetadata({ params }: Props): Metadata {
   }
 }
 
-const formatDate = (date: string) =>
-  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date))
+const formatDate = (date: string) => {
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return date
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(parsed)
+}
 
-export default function GuidePage({ params }: Props) {
-  const guide = getGuide(params.slug)
+export default async function GuidePage({ params }: Props) {
+  const { slug } = await params
+  const guide = getGuide(slug)
   if (!guide) notFound()
   const more = getGuides().filter((other) => other.slug !== guide.slug)
 

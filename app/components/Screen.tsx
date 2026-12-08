@@ -74,7 +74,13 @@ export function Screen({ active, stars, onNavigate }: Props) {
       <div className={styles.scrollViewport}>
         <div className={styles.headlines}>
           {SECTIONS.map((section, index) => (
-            <section key={section.id} id={section.id} className={styles.headlineSection} data-section={index}>
+            <section
+              key={section.id}
+              id={index === CLOUD ? undefined : section.id}
+              className={styles.headlineSection}
+              data-section={index}
+              aria-hidden={index === CLOUD ? true : undefined}
+            >
               {/* The Cloud section's copy is on the virtual lid, since this lid closes. */}
               {index !== CLOUD && <SectionCopy index={index} stars={stars} />}
             </section>

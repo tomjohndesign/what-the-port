@@ -78,7 +78,15 @@ function useGitHubStars() {
 
 function Brand({ dark = false }: { dark?: boolean }) {
   return (
-    <a className={styles.brand} data-dark={dark} href="#" onClick={() => window.scrollTo({ top: 0 })}>
+    <a
+      className={styles.brand}
+      data-dark={dark}
+      href="#"
+      onClick={(event) => {
+        event.preventDefault()
+        window.scrollTo({ top: 0 })
+      }}
+    >
       <DotGrid size={30} state="currentColor" />
       WhatThePort
     </a>
@@ -217,8 +225,8 @@ function DeskStage({ stars }: { stars: number | null }) {
           <div className={styles.contactShadow} />
           <div className={styles.laptopBase} />
           <div className={styles.closedLid} />
-          {/* Under the lid, so the lid covers the virtual screen as it folds down over it. */}
-          <CloudScene />
+          {/* Under the lid while open; elevated & interactive once the lid folds shut in Cloud. */}
+          <CloudScene active={active === CLOUD} />
           <div ref={lidRef} className={styles.lid}>
             <div className={styles.lidFace}>
               <div className={styles.screenMask}>
@@ -298,22 +306,31 @@ function StackedPage({ stars }: { stars: number | null }) {
 }
 
 // Slides up over the page once you reach the bottom, without adding any height.
-function Footer() {
+function Footer({ mode }: { mode: 'ssr' | 'desk' | 'small' }) {
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
     const update = () => {
+      const scrollHeight = document.documentElement.scrollHeight
+      // Never show the bottom footer before the active layout has rendered full height.
+      if (scrollHeight <= window.innerHeight + 4) {
+        setVisible(false)
+        return
+      }
       const bottom = window.scrollY + window.innerHeight
-      setVisible(bottom >= document.documentElement.scrollHeight - 4)
+      setVisible(bottom >= scrollHeight - 4)
     }
     update()
+    const observer = new ResizeObserver(update)
+    observer.observe(document.documentElement)
     window.addEventListener('scroll', update, { passive: true })
     window.addEventListener('resize', update)
     return () => {
+      observer.disconnect()
       window.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
     }
-  }, [])
+  }, [mode])
 
   return (
     <footer className={styles.footer} data-visible={visible}>
@@ -345,17 +362,36 @@ function Footer() {
   )
 }
 
+const SMALL_MEDIA = '(max-width: 899px), (max-aspect-ratio: 1/1)'
+
+function useLayoutMode(): 'ssr' | 'desk' | 'small' {
+  const [mode, setMode] = useState<'ssr' | 'desk' | 'small'>('ssr')
+  useEffect(() => {
+    const query = window.matchMedia(SMALL_MEDIA)
+    const sync = () => setMode(query.matches ? 'small' : 'desk')
+    sync()
+    query.addEventListener('change', sync)
+    return () => query.removeEventListener('change', sync)
+  }, [])
+  return mode
+}
+
 export default function Landing() {
   const stars = useGitHubStars()
+  const mode = useLayoutMode()
   return (
     <main className={styles.landing}>
-      <div className={styles.desk}>
-        <DeskStage stars={stars} />
-      </div>
-      <div className={styles.small}>
-        <StackedPage stars={stars} />
-      </div>
-      <Footer />
+      {mode !== 'small' && (
+        <div className={styles.desk}>
+          <DeskStage stars={stars} />
+        </div>
+      )}
+      {mode === 'small' && (
+        <div className={styles.small}>
+          <StackedPage stars={stars} />
+        </div>
+      )}
+      <Footer mode={mode} />
     </main>
   )
 }

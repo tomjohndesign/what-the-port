@@ -46,9 +46,12 @@ function parse(file: string) {
   return { data, body: match[2] }
 }
 
+let cachedGuides: Guide[] | null = null
+
 export function getGuides(): Guide[] {
+  if (cachedGuides && process.env.NODE_ENV === 'production') return cachedGuides
   const dir = path.join(CONTENT, 'guides')
-  return fs
+  const guides = fs
     .readdirSync(dir)
     .filter((name) => name.endsWith('.md'))
     .map((name) => {
@@ -65,6 +68,8 @@ export function getGuides(): Guide[] {
       }
     })
     .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title))
+  if (process.env.NODE_ENV === 'production') cachedGuides = guides
+  return guides
 }
 
 export function getGuide(slug: string) {
@@ -83,19 +88,56 @@ const slugify = (text: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
-// Headings get ids so sections can be linked to directly.
-const marked = new Marked({
-  gfm: true,
-  renderer: {
-    heading({ tokens, depth }) {
-      const html = this.parser.parseInline(tokens)
-      return `<h${depth} id="${slugify(html)}">${html}</h${depth}>\n`
-    },
-  },
-})
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+const isSafeHref = (href: string) => {
+  const trimmed = href.trim()
+  if (trimmed.startsWith('/') || trimmed.startsWith('#') || trimmed.startsWith('./') || trimmed.startsWith('../')) return true
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:'
+  } catch {
+    return false
+  }
+}
 
 export function renderMarkdown(markdown: string) {
-  return marked.parse(markdown, { async: false })
+  const seenIds = new Map<string, number>()
+  const parser = new Marked({
+    gfm: true,
+    renderer: {
+      heading({ tokens, depth }) {
+        const html = this.parser.parseInline(tokens)
+        const base = slugify(html) || 'section'
+        const count = seenIds.get(base) ?? 0
+        seenIds.set(base, count + 1)
+        const id = count === 0 ? base : `${base}-${count + 1}`
+        return `<h${depth} id="${id}">${html}</h${depth}>\n`
+      },
+      // Escape raw HTML blocks/inline HTML so Markdown guides cannot inject scripts or event handlers.
+      html({ text }) {
+        return escapeHtml(text)
+      },
+      link({ href, title, tokens }) {
+        const text = this.parser.parseInline(tokens)
+        if (!href || !isSafeHref(href)) return text
+        const titleAttr = title ? ` title="${escapeHtml(title)}"` : ''
+        return `<a href="${escapeHtml(href)}"${titleAttr}>${text}</a>`
+      },
+      image({ href, title, text }) {
+        if (!href || !isSafeHref(href)) return escapeHtml(text || '')
+        const titleAttr = title ? ` title="${escapeHtml(title)}"` : ''
+        return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text || '')}"${titleAttr} />`
+      },
+    },
+  })
+  return parser.parse(markdown, { async: false })
 }
 
 // A rough reading time, at 220 words a minute.

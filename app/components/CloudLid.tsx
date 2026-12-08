@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from 'react'
 import styles from './landing.module.css'
+import cloudStyles from './cloud.module.css'
 import { AppPopover, useDemo } from './App'
 import { SectionCopy } from './Copy'
 import { DotGrid } from './icons'
@@ -119,7 +120,7 @@ function VirtualScreen() {
   const demo = useDemo(CLOUD)
   return (
     <div className={styles.screen} style={{ backgroundColor: 'transparent' }}>
-      <div className={styles.virtualCopy}>
+      <div className={cloudStyles.virtualCopy}>
         <SectionCopy index={CLOUD} stars={null} />
       </div>
       <div className={styles.popoverShell} data-open>
@@ -130,27 +131,36 @@ function VirtualScreen() {
 }
 
 /// Lights down, the closed laptop's glowing edges and logo, and the virtual lid.
-export function CloudScene() {
+export function CloudScene({ active = false }: { active?: boolean }) {
   const { x, y, width, height, radius } = LID
   return (
-    <div className={styles.cloudScene} aria-hidden>
-      <div className={styles.cloudDim} style={{ opacity: `calc(${v('dim')} * 0.84)` }} />
-      <div className={styles.cloudLight} style={{ opacity: v('light') }} />
+    <section
+      id="cloud"
+      aria-label="Cloud hand-over"
+      className={cloudStyles.cloudScene}
+      data-interactive={active}
+      data-animating={active}
+    >
+      <div className={cloudStyles.cloudDim} style={{ opacity: `calc(${v('dim')} * 0.84)` }} aria-hidden="true" />
+      <div className={cloudStyles.cloudLight} style={{ opacity: v('light') }} aria-hidden="true" />
 
       {/* WhatThePort's logo on the closed lid, lying flat on it. */}
-      <div className={styles.lidLogo} style={{ opacity: v('edges') }}>
+      <div className={cloudStyles.lidLogo} style={{ opacity: v('edges') }} aria-hidden="true">
         <DotGrid size={128} state="currentColor" />
       </div>
 
       {/* The virtual lid: faint glass, then its screen fading in with the scroll. */}
-      <div className={styles.virtualLid} style={{ left: x, top: y, width, height, borderRadius: `${radius}px ${radius}px 0 0`, ['--rise' as string]: v('rise') } as CSSProperties}>
-        <div className={styles.virtualScreen} style={{ opacity: `calc(${v('fill')} * 0.92)` }}>
+      <div
+        className={cloudStyles.virtualLid}
+        style={{ left: x, top: y, width, height, borderRadius: `${radius}px ${radius}px 0 0`, ['--rise' as string]: v('rise') } as CSSProperties}
+      >
+        <div className={cloudStyles.virtualScreen} style={{ opacity: `calc(${v('fill')} * 0.92)` }}>
           <VirtualScreen />
         </div>
-        <div className={styles.virtualLines} style={{ opacity: `calc(${v('rise')} * 0.45)` }} />
+        <div className={cloudStyles.virtualLines} style={{ opacity: `calc(${v('rise')} * 0.45)` }} aria-hidden="true" />
       </div>
 
-      <svg className={styles.cloudLines} width={2560} height={1600} viewBox="0 0 2560 1600">
+      <svg className={cloudStyles.cloudLines} width={2560} height={1600} viewBox="0 0 2560 1600" aria-hidden="true">
         <defs>
           <filter id="cloudGlow" x="-10%" y="-10%" width="120%" height="120%">
             <feGaussianBlur stdDeviation="7" result="blur" />
@@ -160,7 +170,7 @@ export function CloudScene() {
         {/* The closed laptop's glowing edges, with light running round them. */}
         <g style={{ opacity: v('edges') }} filter="url(#cloudGlow)">
           <path d={CLOSED_OUTLINE} fill="none" stroke="rgb(205 218 255 / 0.6)" strokeWidth={2.2} strokeLinejoin="round" />
-          <path d={CLOSED_OUTLINE} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round"
+          <path d={CLOSED_OUTLINE} className={cloudStyles.cloudShimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round"
                 style={{ strokeDasharray: `260 ${OUTLINE_LENGTH - 260}`, ['--length' as string]: `${OUTLINE_LENGTH}px` }} />
         </g>
         {/* The virtual lid's outline rising from the hinge, then a highlight running round it. */}
@@ -169,13 +179,13 @@ export function CloudScene() {
             <path key={side} d={half(side)} fill="none" stroke="rgb(205 218 255 / 0.7)" strokeWidth={2.2} strokeLinecap="round"
                   style={{ strokeDasharray: HALF, strokeDashoffset: `calc(${HALF}px * (1 - ${v('rise')}))` }} />
           ))}
-          <path d={LID_OUTLINE} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round"
+          <path d={LID_OUTLINE} className={cloudStyles.cloudShimmer} fill="none" stroke="#f4f6ff" strokeWidth={3.4} strokeLinecap="round"
                 style={{ opacity: v('traced'), strokeDasharray: `240 ${PERIMETER - 240}`, ['--length' as string]: `${PERIMETER}px` }} />
-          <path d={LID_OUTLINE} className={styles.shimmer} fill="none" stroke="#f4f6ff" strokeWidth={2.4} strokeLinecap="round"
+          <path d={LID_OUTLINE} className={cloudStyles.cloudShimmer} fill="none" stroke="#f4f6ff" strokeWidth={2.4} strokeLinecap="round"
                 style={{ opacity: `calc(${v('traced')} * 0.6)`, strokeDasharray: `120 ${PERIMETER - 120}`, ['--length' as string]: `${PERIMETER}px`, animationDelay: '-2.2s' }} />
         </g>
       </svg>
-    </div>
+    </section>
   )
 }
 
@@ -187,6 +197,7 @@ export function applyCloudPhases(scene: HTMLElement, lid: HTMLElement | null, ph
     // Folds forward on its hinge until it lies flat, then gives way to the closed lid drawn on the deck.
     lid.style.transform = `rotateX(${(-FOLDED * phases.fold).toFixed(2)}deg)`
     lid.style.transformStyle = 'preserve-3d'
+    lid.style.pointerEvents = phases.fold > 0.5 ? 'none' : ''
     // Faded on its parts rather than on the lid itself, since opacity on the lid
     // would flatten it and lose the edges' depth just as they come into view.
     lid.style.setProperty('--lid-fade', (1 - phases.closed).toFixed(3))
@@ -195,6 +206,7 @@ export function applyCloudPhases(scene: HTMLElement, lid: HTMLElement | null, ph
   } else {
     lid.style.transform = ''
     lid.style.transformStyle = ''
+    lid.style.pointerEvents = ''
     lid.style.removeProperty('--lid-fade')
     scene.style.perspective = ''
   }

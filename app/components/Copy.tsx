@@ -50,7 +50,7 @@ const COMMANDS = [
 
 const FACTS = [
   { name: 'Native', detail: 'Swift, no Electron, no Dock icon.' },
-  { name: 'Private', detail: 'Nothing leaves your Mac.' },
+  { name: 'Private', detail: 'No account. Stays on your Mac unless you opt in.' },
   { name: 'Shortcut', detail: '⌥⌘P', mono: true },
 ]
 
@@ -92,7 +92,7 @@ export function SectionCopy({ index, stars }: { index: number; stars: number | n
           <h2 className={styles.headline}>Notices before your fans do.</h2>
           <p className={styles.body}>
             When a server passes 2 GB or grows 500 MB in ten minutes, the menu bar turns amber and you get one quiet
-            notification. Crashed, hung and failed preview builds get flagged too.
+            notification. Failed Vercel preview builds get flagged in details, too.
           </p>
         </div>
       )

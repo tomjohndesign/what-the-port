@@ -83,7 +83,7 @@ Keep the Sparkle key and Developer ID certificate stable. Installed copies only 
 
 ## Usage and download analytics
 
-Copies that share anonymous usage request `https://<feed host>/usage/<feature>` once a day for each feature used, plus `active`. The feed host comes from `SUFeedURL`, so local builds without a feed never report. [`middleware.ts`](../middleware.ts) answers known features with an empty `204` and records nothing itself. Vercel's request counts per path give installs per feature per day. The site build fails if the middleware's feature list differs from `Usage.Feature` ([`scripts/check-usage-features.mjs`](../scripts/check-usage-features.mjs)).
+Copies that share anonymous usage request `https://<feed host>/usage/<feature>` once a day for each feature used, plus `active`. The feed host comes from `SUFeedURL`, so local builds without a feed never report. [`proxy.ts`](../proxy.ts) answers known features with an empty `204` and records nothing itself. Vercel's request counts per path give installs per feature per day. The site build fails if the proxy's feature list differs from `Usage.Feature` ([`scripts/check-usage-features.mjs`](../scripts/check-usage-features.mjs)).
 
 ```bash
 vercel metrics vercel.request.count -p whattheport --prod -s 30d -g 1d \

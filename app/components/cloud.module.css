@@ -1,0 +1,117 @@
+/* The Cloud section's scene (CloudLid.tsx), in the room's 2560×1600 space.
+   Kept in its own CSS module so its SVG stroke shimmer never collides with the
+   popover's working-agent port shimmer in landing.module.css. */
+
+.cloudScene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cloudScene[data-interactive='true'] {
+  z-index: 2;
+}
+
+.cloudDim {
+  position: absolute;
+  inset: 0;
+  background-color: rgb(3 5 10);
+  pointer-events: none;
+}
+
+.cloudLight {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 1200px 800px at 1279px 621px, rgb(190 205 255 / 0.26) 0%, rgb(150 170 240 / 0.09) 50%, transparent 100%),
+    radial-gradient(ellipse 1000px 300px at 1276px 1180px, rgb(190 205 255 / 0.2) 0%, transparent 100%);
+}
+
+.lidLogo {
+  position: absolute;
+  left: 1206px;
+  top: 1142px;
+  width: 140px;
+  height: 140px;
+  display: grid;
+  place-items: center;
+  color: #eef2ff;
+  transform: perspective(900px) rotateX(64deg);
+  filter: drop-shadow(0 0 22px rgb(200 214 255 / 0.8));
+  pointer-events: none;
+}
+
+.virtualLid {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(150 170 255 / calc(0.08 * var(--rise))) 0%, rgb(150 170 255 / calc(0.03 * var(--rise))) 100%);
+}
+
+.virtualScreen {
+  position: absolute;
+  /* The real screen's place in the room (624.2, 210.02), from the virtual lid's corner. */
+  left: 14.2px;
+  top: 20.02px;
+  width: 1310.4px;
+  height: 819px;
+  overflow: hidden;
+  mix-blend-mode: screen;
+  filter: saturate(0.6) brightness(1.06);
+  pointer-events: none;
+}
+
+.cloudScene[data-interactive='true'] .virtualScreen {
+  pointer-events: auto;
+}
+
+.virtualCopy {
+  position: absolute;
+  left: 56px;
+  top: 30px;
+  width: 560px;
+  height: 690px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.virtualLines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgb(200 214 255 / 0.05) 0px, rgb(200 214 255 / 0.05) 1px, transparent 1px, transparent 4px);
+}
+
+.cloudLines {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cloudShimmer {
+  animation: shimmerRound 5s linear infinite;
+  animation-play-state: paused;
+}
+
+.cloudScene[data-animating='true'] .cloudShimmer {
+  animation-play-state: running;
+}
+
+@keyframes shimmerRound {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: calc(-1 * var(--length));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cloudShimmer {
+    animation: none;
+  }
+}
