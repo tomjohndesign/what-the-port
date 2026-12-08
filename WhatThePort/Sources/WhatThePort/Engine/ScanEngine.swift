@@ -85,9 +85,7 @@ final class ScanEngine: @unchecked Sendable {
             if let prevWall = lastScanWall, let prevUp = lastScanUptime {
                 let sleepGap = now.timeIntervalSince(prevWall) - (uptime - prevUp)
                 if sleepGap > 30 {
-                    for (key, activeAt) in lastActive {
-                        lastActive[key] = activeAt.addingTimeInterval(sleepGap)
-                    }
+                    lastActive = lastActive.mapValues { $0.addingTimeInterval(sleepGap) }
                 }
             }
             lastScanWall = now

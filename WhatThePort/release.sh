@@ -122,12 +122,18 @@ print(m.group(1))
 ' "${STAGING}/updates/appcast.xml" "${WTP_BUILD}")"
 swift scripts/verify-update-signature.swift "${SPARKLE_PUBLIC_KEY}" "${STAGED_ARCHIVE}" "${FEED_SIG}"
 # Only expose artifacts after signing and feed generation both succeed.
+# Roll back to the previous updates directory if the swap fails partway.
 BACKUP="${UPDATES}.prev.$$"
 rm -rf "${BACKUP}"
 if [[ -d "${UPDATES}" ]]; then
     mv "${UPDATES}" "${BACKUP}"
 fi
-mv "${STAGING}/updates" "${UPDATES}"
+if ! mv "${STAGING}/updates" "${UPDATES}"; then
+    if [[ -d "${BACKUP}" ]]; then
+        mv "${BACKUP}" "${UPDATES}" || true
+    fi
+    exit 1
+fi
 rm -rf "${BACKUP}"
 
 echo "Prepared ${ARCHIVE}, ${UPDATES}/appcast.xml and .build/WhatThePort.dmg"
