@@ -46,7 +46,9 @@ jobs:
         run: npm run build
 
   swift-tests:
-    runs-on: macos-26
+    # Use macos-15 for PR CI to avoid macos-26 runner capacity queue timeouts;
+    # deploy.yml stays on macos-26 for the shipped macOS 26 SDK release build.
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
