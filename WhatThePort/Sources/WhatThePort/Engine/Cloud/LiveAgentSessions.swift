@@ -48,7 +48,7 @@ enum LiveAgentSessions {
     static func claude(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [LiveClaudeSession] {
         let folder = home.appendingPathComponent(".claude/sessions")
         guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
-        return files.filter { $0.pathExtension == "json" }.compactMap { url in
+        let parsed: [LiveClaudeSession] = files.filter { $0.pathExtension == "json" }.compactMap { url in
             guard let data = try? Data(contentsOf: url),
                   let session = parse(data, isAlive: isAlive, harness: { harness(of: $0, entrypoint: $1) }) else { return nil }
             guard !session.busy, let since = session.statusSince,
@@ -57,6 +57,10 @@ enum LiveAgentSessions {
                                      busy: true, harness: session.harness, name: session.name, statusSince: since)
         }
         .sorted { $0.pid < $1.pid }
+        // Deduplicate by sessionID so two PIDs referencing one transcript never launch
+        // competing cloud `claude --resume` instances on the same JSONL file.
+        var seen = Set<String>()
+        return parsed.filter { seen.insert($0.sessionID).inserted }
     }
 
     /// Claude Code runs each command in a shell of its own, so a shell among
@@ -64,6 +68,7 @@ enum LiveAgentSessions {
     /// MCP servers are children too, but they're programs such as `node`.)
     static func isRunningCommand(_ pid: pid_t, startedAfter date: Date) -> Bool {
         var children = [pid_t](repeating: 0, count: 256)
+        // `proc_listchildpids` returns the number of pids written (unlike `proc_listpids`, which returns bytes).
         let count = proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.size))
         guard count > 0 else { return false }
         return children.prefix(min(Int(count), children.count)).contains { child in
@@ -83,8 +88,8 @@ enum LiveAgentSessions {
     static func parse(_ data: Data, isAlive: (pid_t) -> Bool,
                       harness: (pid_t, String) -> AgentHarness) -> LiveClaudeSession? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let pid = (object["pid"] as? NSNumber)?.int32Value,
-              let session = object["sessionId"] as? String, !session.isEmpty,
+              let pid = (object["pid"] as? NSNumber)?.int32Value, pid > 0,
+              let session = object["sessionId"] as? String, Shell.isSafeSessionID(session),
               let cwd = object["cwd"] as? String, !cwd.isEmpty,
               isAlive(pid) else { return nil }
         return LiveClaudeSession(pid: pid, sessionID: session, directory: cwd,
@@ -107,12 +112,17 @@ enum LiveAgentSessions {
         return String(cString: buffer)
     }
 
-    /// The process exists and is Claude Code, not a reused pid. Checks the
-    /// executable's path, since the native installer names the process after
-    /// its version (`~/.local/share/claude/versions/2.1.333`).
+    /// The process exists, belongs to the current user, and is Claude Code, not
+    /// a reused pid. For generic `node`/`bun` runtimes, also verifies its argv
+    /// references Claude Code so a reused dev-server PID is never signalled.
     static func isAlive(_ pid: pid_t) -> Bool {
-        guard pid > 0, kill(pid, 0) == 0 || errno == EPERM else { return false }
-        return isClaudeExecutable(path(of: pid))
+        guard pid > 0, kill(pid, 0) == 0 else { return false }
+        let executable = path(of: pid)
+        guard isClaudeExecutable(executable) else { return false }
+        let lowered = executable.lowercased()
+        if lowered.contains("claude") { return true }
+        guard let args = ProcessInspector.arguments(pid) else { return false }
+        return args.arguments.prefix(4).contains { $0.lowercased().contains("claude") }
     }
 
     static func isClaudeExecutable(_ path: String) -> Bool {

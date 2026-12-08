@@ -185,10 +185,9 @@ struct CloudHandoverTests {
         let collect = bash(CloudScripts.collect(handover: "rt", project: project, sessions: [session]), home: home)
         #expect(collect.status == 0, "\(collect.output)")
         #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".whattheport/token-rt").path))
-        // The Mac's copy is the real one once it's collected.
-        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session).jsonl").path))
+        // Remote transcript stays until cleanup runs after download+apply succeeds, so retries never lose turns.
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session).jsonl").path))
         let archive = try Data(contentsOf: URL(fileURLWithPath: CloudScripts.outArchive("rt")))
-        try? FileManager.default.removeItem(atPath: CloudScripts.outArchive("rt"))
 
         // Home again.
         let back = try temporaryFolder()
@@ -200,6 +199,149 @@ struct CloudHandoverTests {
         try TranscriptMerge.merge(cloud: Data(contentsOf: back.appendingPathComponent("claude/\(session).jsonl")),
                                   originalBytes: transcript.utf8.count, into: local)
         #expect(try String(contentsOf: local, encoding: .utf8) == transcript + "{\"type\":\"assistant\"}\n")
+
+        // Cleanup wipes the remote transcript and staging archive once Mac confirms receipt.
+        let cleanup = bash(CloudScripts.cleanup(handover: "rt", sessions: [session]), home: home)
+        #expect(cleanup.status == 0)
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session).jsonl").path))
+        #expect(!FileManager.default.fileExists(atPath: CloudScripts.outArchive("rt")))
+    }
+
+    @Test func cloudScriptsQuoteSubpathWithShellMetacharactersAndEnforceGuardrails() {
+        let evilSubpath = "apps/$lib/$(touch /tmp/pwned)"
+        let setup = CloudScripts.setup(handover: "h1", root: "/Users/me/repo", branch: "main", sessions: [("sess-1", evilSubpath)])
+        // Must be single-quoted, never inside double quotes where $(...) expands.
+        #expect(setup.contains("'\(evilSubpath)'"))
+        #expect(!setup.contains("\"$P/\(evilSubpath)\""))
+
+        let run = CloudScripts.run(handover: "h1", session: "sess-1", directory: "/Users/me/repo")
+        #expect(run.contains("--max-turns \(CloudScripts.defaultMaxTurns)"))
+        #expect(run.contains("--max-budget-usd \(CloudScripts.defaultMaxBudgetUSD)"))
+
+        // Reject malformed session IDs containing shell injection or path traversal.
+        let badJSON = Data(#"{"pid":42,"sessionId":"../evil;id","cwd":"/tmp","status":"busy","entrypoint":"cli"}"#.utf8)
+        #expect(LiveAgentSessions.parse(badJSON, isAlive: { _ in true }, harness: { _, _ in .terminal }) == nil)
+    }
+
+    @Test @MainActor func cloudHandoverCenterRecoversReturningStateRetriesTransientErrorsAndStopsOnFailure() async throws {
+        final class FakeProvider: CloudProvider, @unchecked Sendable {
+            let kind = CloudProviderKind.vercel
+            private let lock = NSLock()
+            var wakeCalls: [Bool] = []
+            var stopCount = 0
+            var cleanupRan = false
+            var failStart = false
+            var failWakeOnce = false
+
+            func verify() async throws {}
+            func wake(existing: CloudMachine?, name: String, allowCreate: Bool) async throws -> CloudMachine {
+                let shouldFail: Bool = lock.withLock {
+                    wakeCalls.append(allowCreate)
+                    if failWakeOnce { failWakeOnce = false; return true }
+                    return false
+                }
+                if shouldFail { throw CloudError.transient("wifi reconnecting") }
+                return existing ?? CloudMachine(provider: .vercel, id: "vm-1")
+            }
+            func run(_ script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
+                if script.contains("token-") && script.contains("rm -rf") && !script.contains("git diff") {
+                    lock.withLock { cleanupRan = true }
+                    return CloudCommandResult(exitCode: 0, stdout: "", output: "")
+                }
+                if script.contains("git diff --cached") {
+                    return CloudCommandResult(exitCode: 0, stdout: "", output: "")
+                }
+                return CloudCommandResult(exitCode: 0, stdout: "/remote/repo\n", output: "/remote/repo\n")
+            }
+            func start(_ script: String, on machine: CloudMachine) async throws -> String {
+                if lock.withLock({ failStart }) { throw CloudError.commandFailed("start boom") }
+                return "1234"
+            }
+            func isRunning(_ handle: String, on machine: CloudMachine) async throws -> Bool { false }
+            func upload(archive: Data, into directory: String, on machine: CloudMachine) async throws {}
+            func download(_ path: String, from machine: CloudMachine) async throws -> Data {
+                let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("wtp-fake-dl-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: dir.appendingPathComponent("claude"), withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: dir) }
+                try Data().write(to: dir.appendingPathComponent("changes.patch"))
+                return try Tar.create(from: dir)
+            }
+            func stop(_ machine: CloudMachine) async throws { lock.withLock { stopCount += 1 } }
+            func snapshot() -> (wakeCalls: [Bool], stopCount: Int, cleanupRan: Bool) {
+                lock.withLock { (wakeCalls, stopCount, cleanupRan) }
+            }
+        }
+
+        let dir = try temporaryFolder()
+        let repo = try makeRepository()
+        let transcript = dir.appendingPathComponent("s1.jsonl")
+        try "{\"type\":\"user\"}\n".write(to: transcript, atomically: true, encoding: .utf8)
+        let stateFile = dir.appendingPathComponent("state.json")
+
+        // 1) Start failure resumes paused local session, runs remote cleanup, and stops the VM.
+        let fake = FakeProvider()
+        fake.failStart = true
+        var pausedPids: [pid_t] = []
+        var resumedPids: [pid_t] = []
+        var terminatedPids: [pid_t] = []
+        let env = CloudEnvironment(
+            stateURL: stateFile,
+            isEnabled: { true },
+            providerKind: { .vercel },
+            makeProvider: { _ in fake },
+            claudeToken: { "sk-ant-oat01-123456789012345678901234567890" },
+            hasClaudeToken: { true },
+            candidates: { [LiveClaudeSession(pid: 999, sessionID: "s1", directory: repo.path, busy: true, harness: .conductor, name: "Work")] },
+            transcriptFor: { _, _ in transcript },
+            pauseLocal: { pausedPids += $0 },
+            resumeLocal: { resumedPids += $0 },
+            terminateLocal: { terminatedPids += $0 },
+            reopen: { _, _, _ in },
+            playCue: { _ in },
+            recordUsage: {},
+            announceHandover: { _, _ in },
+            announceBlocked: { _ in },
+            announceReturn: { _, _, _ in },
+            retryDelay: { _ in },
+            shouldReopen: { false }
+        )
+        let center = CloudHandoverCenter(environment: env, observeLid: false)
+        center.handOver(reason: .manual)
+        await center.waitForIdle()
+        #expect(pausedPids == [999])
+        #expect(resumedPids == [999], "Failed handover must resume paused Conductor session instead of killing it")
+        #expect(terminatedPids.isEmpty)
+        let snap1 = fake.snapshot()
+        #expect(snap1.cleanupRan, "Failed handover must delete remote token/staging")
+        #expect(snap1.stopCount == 1, "Failed handover must stop the idle VM")
+
+        // 2) Crash recovery from persisted `.returning` state + retry on transient wake error + allowCreate=false.
+        let snapshot = try ProjectSnapshot.take(root: try ProjectSnapshot.root(of: repo.path), id: "crash1")
+        let stuck = Handover(
+            id: "crash1", startedAt: Date(), machine: CloudMachine(provider: .vercel, id: "vm-1"),
+            snapshot: snapshot, remoteRoot: "/remote/repo",
+            sessions: [.init(id: "s1", title: nil, directory: repo.path, subpath: "", transcript: transcript.path, transcriptBytes: 16, handle: "1", harness: .terminal)],
+            state: .returning, error: nil
+        )
+        let savedPayload = try JSONEncoder().encode(["machines": ["vercel": CloudMachine(provider: .vercel, id: "vm-1")]] as [String: [String: CloudMachine]])
+        _ = savedPayload
+        struct Persisted: Encodable { var machines: [String: CloudMachine]; var handovers: [Handover] }
+        try JSONEncoder().encode(Persisted(machines: ["vercel": CloudMachine(provider: .vercel, id: "vm-1")], handovers: [stuck])).write(to: stateFile)
+
+        let fake2 = FakeProvider()
+        fake2.failWakeOnce = true
+        var env2 = env
+        env2.makeProvider = { _ in fake2 }
+        let recovered = CloudHandoverCenter(environment: env2, observeLid: false)
+        #expect(recovered.phase == .inCloud)
+        #expect(recovered.handovers.first?.state == .inCloud, "Persisted .returning state must recover to .inCloud on relaunch")
+        recovered.bringBack()
+        await recovered.waitForIdle()
+        #expect(recovered.handovers.isEmpty)
+        #expect(recovered.phase == .idle)
+        let snap2 = fake2.snapshot()
+        #expect(snap2.wakeCalls == [false, false], "Return must retry transient errors and never allowCreate a blank VM")
+        #expect(snap2.cleanupRan && snap2.stopCount == 1)
     }
 
     // MARK: - Helpers

@@ -55,14 +55,31 @@ final class LidMonitor {
         self.closingAngle = closingAngle
         registerForSleep()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onOpened?() }
+            MainActor.assumeIsolated {
+                // Ignore dark wakes / Bluetooth bumps while the lid is still shut.
+                guard !Self.isLidClosed else { return }
+                self?.onOpened?()
+            }
         }
         if useAngle, let sensor = LidAngleSensor() {
             angleSensor = sensor
-            angleTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.readAngle() }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            angleTimer = timer
         }
+    }
+
+    deinit {
+        angleTimer?.invalidate()
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        if notifier != 0 { IODeregisterForSystemPower(&notifier) }
+        if let notifyPort {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(notifyPort).takeUnretainedValue(), .commonModes)
+            IONotificationPortDestroy(notifyPort)
+        }
+        if rootPort != 0 { IOServiceClose(rootPort) }
     }
 
     func stop() {
