@@ -19,3 +19,11 @@ The native macOS app is the source of truth for product UI and behavior. Wheneve
 # Guides and agent-readable pages
 
 Articles live in `content/guides/*.md` (frontmatter: `title`, `description`, `published`, `updated`, `order`, `keywords`) and render at `/guides/<slug>`. Every page is also served as Markdown (`/index.md`, `/guides.md`, `/guides/<slug>.md`, or any page with `Accept: text/markdown`), and listed in `/llms.txt`, `/llms-full.txt` and `/sitemap.xml`, all generated from `content/`. Test every shell command in a guide on a Mac before publishing it, and keep claims about WhatThePort in line with the app's defaults in `Preferences.swift` and `ServerMonitor.swift`.
+
+# Have a separate LLM review changes before merge
+
+Once code is written and passes local checks (`./WhatThePort/test.sh`, `npx next typegen && npx tsc --noEmit`, `npm run build`, and browser verification where applicable), have a **separate LLM** review the full diff (`git diff origin/main...HEAD`) before merging.
+
+- Prefer a fresh session on a **different model or harness** (for example, starting a Conductor review session on Claude or Codex when another model authored the changes, or vice versa); use a fresh read-only review subagent when only one model is available.
+- Ask the reviewer to inspect the live diff and run tests/checks directly — focusing on regressions, security boundaries, macOS process/signal/shell portability, SSR/no-JS rendering, and CI or merge-order dependencies rather than trusting commit messages.
+- Fix confirmed findings (or confirm product trade-offs with the user), re-run verification, and re-review any non-trivial follow-up fixes before merging.
