@@ -316,11 +316,13 @@ final class TerminalScreen {
         var output = ""
         var current: TextStyle?
         for span in line where !span.text.isEmpty {
+            let safeText = Shell.sanitizeTerminalText(span.text)
+            guard !safeText.isEmpty else { continue }
             if span.style != current {
                 output += sgr(span.style)
                 current = span.style
             }
-            output += span.text
+            output += safeText
         }
         return output + "\u{1B}[0m"
     }

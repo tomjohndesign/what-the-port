@@ -292,6 +292,7 @@ private struct PortsPane: View {
     @State private var minPort = 3000
     @State private var maxPort = 65535
     @State private var processes: [String] = []
+    @State private var loaded = false
 
     var body: some View {
         Form {
@@ -313,6 +314,7 @@ private struct PortsPane: View {
                     TokenEditor(tokens: $processes)
                 }
                 .onChange(of: processes) { old, new in
+                    guard loaded else { return }
                     Set(old).subtracting(new).forEach(monitor.removeFromAllowlist)
                     Set(new).subtracting(old).forEach(monitor.addToAllowlist)
                 }
@@ -327,16 +329,22 @@ private struct PortsPane: View {
             }
         }
         .onAppear {
+            loaded = false
             minPort = monitor.minPort
             maxPort = monitor.maxPort
             processes = monitor.allowlist.sorted()
+            loaded = true
         }
         .onDisappear(perform: commitPorts)
     }
 
     private func commitPorts() {
-        let low = max(1, min(minPort, maxPort))
-        let high = min(65535, max(minPort, maxPort))
+        let clampedMin = min(max(minPort, 1), 65535)
+        let clampedMax = min(max(maxPort, 1), 65535)
+        let low = min(clampedMin, clampedMax)
+        let high = max(clampedMin, clampedMax)
+        minPort = low
+        maxPort = high
         if low != monitor.minPort || high != monitor.maxPort { monitor.setPortRange(min: low, max: high) }
     }
 }

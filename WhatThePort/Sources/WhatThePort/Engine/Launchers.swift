@@ -35,24 +35,26 @@ enum SessionLauncher {
     /// Opens a new terminal window that resumes the session, in the terminal
     /// chosen in Settings.
     static func resume(_ session: AgentSession, fallbackDirectory: String?) {
+        guard Shell.isSafeSessionID(session.id) else {
+            NSSound.beep()
+            return
+        }
         let directory = session.directory ?? fallbackDirectory ?? NSHomeDirectory()
         let script = """
         #!/bin/zsh -l
-        cd \(shellQuote(directory))
-        \(session.kind.resumeCommand) \(shellQuote(session.id))
+        /bin/rm -f -- "$0"
+        cd \(Shell.quote(directory))
+        \(session.kind.resumeCommand) \(Shell.quote(session.id))
         """
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("whattheport-resume-\(session.shortID).command")
+        let unique = String(UUID().uuidString.prefix(8))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("whattheport-resume-\(unique).command")
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
             TerminalLauncher.run(script: url, in: directory)
         } catch {
             NSSound.beep()
         }
-    }
-
-    private static func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
 

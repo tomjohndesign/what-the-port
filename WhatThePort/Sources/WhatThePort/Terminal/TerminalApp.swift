@@ -294,7 +294,7 @@ final class TerminalApp {
             let servers = visibleServers.filter { selection.contains($0.port) }
             guard !servers.isEmpty else { return }
             let memory = ServerResources(servers).memory
-            servers.forEach { monitor.stop($0) }
+            monitor.stop(servers)
             setCleaning(false)
             show("Stopping \(servers.count) \(servers.count == 1 ? "server" : "servers") · freeing \(Format.bytesString(memory))")
         case .escape, .character("c"):

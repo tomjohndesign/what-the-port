@@ -71,16 +71,30 @@ final class GitHubLookup: ObservableObject {
 
     // MARK: - Queries
 
+    nonisolated static func webURL(from string: String?) -> URL? {
+        guard let string, let url = URL(string: string),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              url.host != nil else { return nil }
+        return url
+    }
+
+    nonisolated private static func queryEncode(_ value: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=#+?")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
     nonisolated private static func preview(gh: String, root: String, branch: String) -> PreviewDeployment? {
         // Deployments are keyed by commit, so match against the branch's recent commits.
-        guard let commitsOutput = run(gh, ["api", "repos/{owner}/{repo}/commits?sha=\(branch)&per_page=30", "--jq", ".[].sha"], in: root) else { return nil }
+        let encodedBranch = queryEncode(branch)
+        guard let commitsOutput = run(gh, ["api", "repos/{owner}/{repo}/commits?sha=\(encodedBranch)&per_page=30", "--jq", ".[].sha"], in: root) else { return nil }
         let commits = commitsOutput.split(separator: "\n").map(String.init)
         guard !commits.isEmpty,
               let deploymentsJSON = run(gh, ["api", "repos/{owner}/{repo}/deployments?per_page=50"], in: root),
               let deployments = try? JSONSerialization.jsonObject(with: Data(deploymentsJSON.utf8)) as? [[String: Any]] else { return nil }
 
         let previews = deployments.filter { ($0["environment"] as? String)?.localizedCaseInsensitiveContains("preview") == true }
-        let order = Dictionary(uniqueKeysWithValues: commits.enumerated().map { ($1, $0) })
+        let order = Dictionary(commits.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         guard let match = previews
             .compactMap({ deployment -> (Int, [String: Any])? in
                 guard let sha = deployment["sha"] as? String, let rank = order[sha] else { return nil }
@@ -93,7 +107,7 @@ final class GitHubLookup: ObservableObject {
               let status = statuses.first else { return nil }
 
         let urlString = (status["environment_url"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? status["target_url"] as? String
-        guard let urlString, let url = URL(string: urlString) else { return nil }
+        guard let url = webURL(from: urlString) else { return nil }
         let state: PreviewDeployment.State
         switch status["state"] as? String {
         case "success": state = .ready
@@ -105,32 +119,24 @@ final class GitHubLookup: ObservableObject {
     }
 
     nonisolated private static func pullRequest(gh: String, root: String, branch: String) -> PullRequestInfo? {
-        guard let output = run(gh, ["pr", "list", "--head", branch, "--state", "all", "--limit", "1", "--json", "number,title,url,state"], in: root),
+        guard let output = run(gh, ["pr", "list", "--head=\(branch)", "--state", "all", "--limit", "1", "--json", "number,title,url,state"], in: root),
               let list = try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [[String: Any]],
               let pr = list.first, let number = pr["number"] as? Int,
-              let urlString = pr["url"] as? String, let url = URL(string: urlString) else { return nil }
+              let url = webURL(from: pr["url"] as? String) else { return nil }
         return PullRequestInfo(number: number, title: pr["title"] as? String ?? "", url: url, state: (pr["state"] as? String ?? "").capitalized)
     }
 
     // MARK: - Process helpers
 
     nonisolated private static func run(_ executable: String, _ arguments: [String], in directory: String) -> String? {
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.currentDirectoryURL = URL(fileURLWithPath: directory)
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let result = Shell.run(executable, arguments: arguments, directory: directory, timeout: 15),
+              result.status == 0 else { return nil }
+        return String(decoding: result.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     nonisolated private static func shellWhich(_ command: String) -> String? {
-        guard let path = run("/bin/zsh", ["-lc", "command -v \(command)"], in: NSHomeDirectory()), path.hasPrefix("/") else { return nil }
+        guard let path = run("/bin/zsh", ["-lc", "command -v \(Shell.quote(command))"], in: NSHomeDirectory()),
+              path.hasPrefix("/") else { return nil }
         return path
     }
 }

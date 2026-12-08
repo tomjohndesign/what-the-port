@@ -32,7 +32,11 @@ enum SocketScanner {
         var name = ""
 
         func flush() {
-            guard !name.isEmpty else { return }
+            guard !name.isEmpty, pid > 0 else {
+                name = ""
+                state = ""
+                return
+            }
             if state == "LISTEN" {
                 if let port = localPort(of: name) {
                     result.listenerPidsByPort[port, default: []].insert(pid)
@@ -62,6 +66,7 @@ enum SocketScanner {
             case "p":
                 flush()
                 pid = pid_t(value) ?? 0
+                command = ""
             case "c":
                 command = value
             case "f":
@@ -86,19 +91,11 @@ enum SocketScanner {
     }
 
     private static func runLsof() -> String {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        process.arguments = ["-nP", "-iTCP", "-sTCP:LISTEN,ESTABLISHED", "-F", "pcnT"]
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            return ""
-        }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
+        guard let result = Shell.run(
+            "/usr/sbin/lsof",
+            arguments: ["-nP", "-iTCP", "-sTCP:LISTEN,ESTABLISHED", "-F", "pcnT"],
+            timeout: 10
+        ) else { return "" }
+        return String(decoding: result.output, as: UTF8.self)
     }
 }

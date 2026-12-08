@@ -74,10 +74,12 @@ final class ServerMonitor: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         if let saved = defaults.array(forKey: "allowlist") as? [String] { allowlist = Set(saved) }
-        let min = defaults.integer(forKey: "minPort")
-        let max = defaults.integer(forKey: "maxPort")
-        if min > 0 { minPort = min }
-        if max > 0 { maxPort = max }
+        let savedMin = defaults.integer(forKey: "minPort")
+        let savedMax = defaults.integer(forKey: "maxPort")
+        let low = savedMin > 0 ? min(max(savedMin, 1), 65535) : minPort
+        let high = savedMax > 0 ? min(max(savedMax, 1), 65535) : maxPort
+        minPort = min(low, high)
+        maxPort = max(low, high)
     }
 
     // MARK: - Preferences
@@ -233,7 +235,11 @@ final class ServerMonitor: ObservableObject {
             return deletedWorktree ? .worktreeDeleted : nil
         }
         if server.idleFor >= idleThreshold { return .idle(server.idleFor) }
-        if let uptime = server.uptime, uptime >= longRunningThreshold { return .longRunning(uptime) }
+        // Long-running servers actively serving traffic or using CPU are never flagged for clean up.
+        if let uptime = server.uptime, uptime >= longRunningThreshold,
+           server.connections == 0, server.cpu < 2, server.idleFor >= 10 * 60 {
+            return .longRunning(uptime)
+        }
         if server.isLeaking() { return .leaking(UInt64(max(server.memoryGrowth, 0))) }
         return nil
     }
@@ -268,7 +274,7 @@ final class ServerMonitor: ObservableObject {
             if notify { AlertCenter.shared.announceCleanUp(fresh.map(\.server), stopped: false) }
         case .automatic:
             Usage.record(.autoCleanUp)
-            fresh.forEach { stop($0.server) }
+            stop(fresh.map(\.server))
             if notify { AlertCenter.shared.announceCleanUp(fresh.map(\.server), stopped: true) }
         }
     }
@@ -313,7 +319,10 @@ final class ServerMonitor: ObservableObject {
     }
 
     func pause(_ servers: [Server]) {
-        for server in servers where !server.isPaused { togglePause(server) }
+        var seen = Set<String>()
+        for server in servers where !server.isPaused && seen.insert(server.container?.id ?? String(server.rootPid)).inserted {
+            togglePause(server)
+        }
     }
 
     func togglePause(_ server: Server) {
@@ -337,11 +346,13 @@ final class ServerMonitor: ObservableObject {
 
     // MARK: - Ports and processes
 
-    func setPortRange(min: Int, max: Int) {
-        minPort = min
-        maxPort = max
-        defaults.set(min, forKey: "minPort")
-        defaults.set(max, forKey: "maxPort")
+    func setPortRange(min low: Int, max high: Int) {
+        let clampedLow = Swift.min(Swift.max(low, 1), 65535)
+        let clampedHigh = Swift.min(Swift.max(high, 1), 65535)
+        minPort = Swift.min(clampedLow, clampedHigh)
+        maxPort = Swift.max(clampedLow, clampedHigh)
+        defaults.set(minPort, forKey: "minPort")
+        defaults.set(maxPort, forKey: "maxPort")
         scan()
     }
 

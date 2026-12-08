@@ -39,9 +39,11 @@ final class SystemCPUSampler: @unchecked Sendable {
     func sample() -> Double? {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
         let result = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+                host_statistics(host, HOST_CPU_LOAD_INFO, $0, &count)
             }
         }
         guard result == KERN_SUCCESS else { return nil }
@@ -63,14 +65,29 @@ enum ProcessInspector {
         return (UInt64(info.numer), UInt64(max(info.denom, 1)))
     }()
 
+    private static let argMax: Int = {
+        var mib: [Int32] = [CTL_KERN, KERN_ARGMAX]
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctl(&mib, 2, &value, &size, nil, 0) == 0, value > 0 else { return 262_144 }
+        return Int(value)
+    }()
+
     static func allProcesses() -> [pid_t: ProcSnapshot] {
         let estimate = proc_listallpids(nil, 0)
         guard estimate > 0 else { return [:] }
-        var pids = [pid_t](repeating: 0, count: Int(estimate) + 64)
-        let count = pids.withUnsafeMutableBytes { buffer in
-            proc_listallpids(buffer.baseAddress, Int32(buffer.count))
+        var capacity = max(Int(estimate) + 128, 256)
+        var pids: [pid_t] = []
+        var count: Int32 = 0
+        for _ in 0..<3 {
+            pids = [pid_t](repeating: 0, count: capacity)
+            count = pids.withUnsafeMutableBytes { buffer in
+                proc_listallpids(buffer.baseAddress, Int32(buffer.count))
+            }
+            if count <= 0 { return [:] }
+            if Int(count) < capacity { break }
+            capacity *= 2
         }
-        guard count > 0 else { return [:] }
 
         var result: [pid_t: ProcSnapshot] = [:]
         result.reserveCapacity(Int(count))
@@ -86,6 +103,7 @@ enum ProcessInspector {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        guard info.pbi_status != SZOMB else { return nil }
         let comm = string(fromTuple: info.pbi_comm)
         let start = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
         return ProcSnapshot(pid: pid, ppid: pid_t(info.pbi_ppid), comm: comm, startTime: start, isStopped: info.pbi_status == SSTOP)
@@ -99,8 +117,9 @@ enum ProcessInspector {
             }
         }
         guard result == 0 else { return nil }
-        let ticks = info.ri_user_time + info.ri_system_time
-        let nanoseconds = ticks * timebase.numer / timebase.denom
+        let ticks = info.ri_user_time &+ info.ri_system_time
+        let product = ticks.multipliedFullWidth(by: timebase.numer)
+        let nanoseconds = timebase.denom.dividingFullWidth(product).quotient
         return ProcUsage(footprint: info.ri_phys_footprint, cpuNanoseconds: nanoseconds)
     }
 
@@ -120,14 +139,9 @@ enum ProcessInspector {
     }
 
     static func arguments(_ pid: pid_t) -> ProcArgs? {
-        var mib: [Int32] = [CTL_KERN, KERN_ARGMAX]
-        var argMax: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        guard sysctl(&mib, 2, &argMax, &size, nil, 0) == 0, argMax > 0 else { return nil }
-
-        var buffer = [UInt8](repeating: 0, count: Int(argMax))
-        mib = [CTL_KERN, KERN_PROCARGS2, pid]
-        size = Int(argMax)
+        var buffer = [UInt8](repeating: 0, count: argMax)
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = argMax
         guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
 
         let argc = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
@@ -166,9 +180,11 @@ enum ProcessInspector {
         let total = ProcessInfo.processInfo.physicalMemory
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
         let result = withUnsafeMutablePointer(to: &stats) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+                host_statistics64(host, HOST_VM_INFO64, $0, &count)
             }
         }
         guard result == KERN_SUCCESS else { return SystemMemory(total: total, used: 0) }
@@ -181,14 +197,14 @@ enum ProcessInspector {
     }
 
     static func isAlive(_ pid: pid_t) -> Bool {
-        kill(pid, 0) == 0 || errno == EPERM
+        guard pid > 0 else { return false }
+        return kill(pid, 0) == 0 || errno == EPERM
     }
 
     private static func string<T>(fromTuple tuple: T) -> String {
         withUnsafeBytes(of: tuple) { raw in
-            let chars = raw.bindMemory(to: CChar.self)
-            guard let base = chars.baseAddress else { return "" }
-            return String(cString: base)
+            let end = raw.firstIndex(of: 0) ?? raw.count
+            return String(decoding: raw[..<end], as: UTF8.self)
         }
     }
 }
