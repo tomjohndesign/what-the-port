@@ -167,10 +167,11 @@ struct ScanEngineTests {
         func listener(port: Int) throws -> Process {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
-            process.arguments = ["-l", String(port)]
+            process.arguments = ["-l", "127.0.0.1", String(port)]
             process.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory())
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
             try process.run()
             return process
         }
