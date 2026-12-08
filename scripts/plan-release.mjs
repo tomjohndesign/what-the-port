@@ -13,7 +13,15 @@ const SITE = 'https://whattheport.dev'
 // Changes here change the app. Its docs and tests don't.
 const APP_PATHS = ['WhatThePort', ':(exclude,glob)WhatThePort/**/*.md', ':(exclude)WhatThePort/Tests']
 
+const VERSION_RE = /^\d+\.\d+(?:\.\d+)*$/
+const BUILD_RE = /^\d+$/
+const SHA_RE = /^[0-9a-f]{40}$/
+
 const [event, flag] = process.argv.slice(2)
+const fail = (message) => {
+  console.error(`plan-release: ${message}`)
+  process.exit(1)
+}
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const succeeds = (...args) => {
   try {
@@ -23,26 +31,66 @@ const succeeds = (...args) => {
     return false
   }
 }
-const get = (path) => fetch(SITE + path).then((response) => (response.ok ? response.text() : ''), () => '')
+
+async function fetchText(path) {
+  let lastError = null
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetch(SITE + path, { signal: AbortSignal.timeout(15_000) })
+      if (response.status === 404) return { status: 404, text: '' }
+      if (response.ok) return { status: response.status, text: await response.text() }
+      lastError = new Error(`HTTP ${response.status} from ${SITE + path}`)
+    } catch (error) {
+      lastError = error
+    }
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
+  }
+  fail(`could not read ${SITE + path}: ${lastError?.message ?? lastError}`)
+}
+
+function validateRelease(candidate, source) {
+  if (!candidate || typeof candidate !== 'object') fail(`${source} is not a JSON object.`)
+  const version = String(candidate.version ?? '')
+  const build = String(candidate.build ?? '')
+  const commit = String(candidate.commit ?? '')
+  if (!VERSION_RE.test(version)) fail(`${source} has invalid version: ${JSON.stringify(version)}`)
+  if (!BUILD_RE.test(build)) fail(`${source} has invalid build: ${JSON.stringify(build)}`)
+  if (!SHA_RE.test(commit)) fail(`${source} has invalid commit: ${JSON.stringify(commit)}`)
+  return { version, build, commit }
+}
 
 // Each release publishes /release.json. Releases from before it only have the
 // feed, whose build is the number of commits on main at the released commit.
 async function published() {
-  try {
-    const release = JSON.parse(await get('/release.json'))
-    if (release.version && release.build && release.commit) return release
-  } catch {}
-  const item = (await get('/updates/appcast.xml')).match(/<item>[\s\S]*?<\/item>/)?.[0] ?? ''
+  const releaseResp = await fetchText('/release.json')
+  if (releaseResp.status !== 404) {
+    let parsed
+    try {
+      parsed = JSON.parse(releaseResp.text)
+    } catch {
+      fail('published /release.json is not valid JSON.')
+    }
+    return validateRelease(parsed, '/release.json')
+  }
+
+  const feedResp = await fetchText('/updates/appcast.xml')
+  if (feedResp.status === 404) return null
+  const item = feedResp.text.match(/<item>[\s\S]*?<\/item>/)?.[0] ?? ''
   const build = item.match(/<sparkle:version>(\d+)<\/sparkle:version>/)?.[1]
   const version = item.match(/<sparkle:shortVersionString>([^<]+)<\/sparkle:shortVersionString>/)?.[1]
-  if (!build || !version) return null
-  const commit = git('rev-list', '--first-parent', 'HEAD')
-    .split('\n')
-    .find((sha) => git('rev-list', '--count', sha) === build)
-  return commit ? { version, build, commit } : null
+  if (!build || !version) fail('published /updates/appcast.xml is missing version metadata.')
+  const commits = git('rev-list', '--first-parent', 'HEAD').split('\n').filter(Boolean)
+  const targetIndex = commits.length - Number(build)
+  const candidate = targetIndex >= 0 && targetIndex < commits.length ? commits[targetIndex] : null
+  const commit =
+    candidate && git('rev-list', '--count', candidate) === build
+      ? candidate
+      : commits.find((sha) => git('rev-list', '--count', sha) === build)
+  if (!commit) fail(`could not find commit for published build ${build}.`)
+  return validateRelease({ version, build, commit }, '/updates/appcast.xml')
 }
 
-const current = await published()
+const current = flag === '--release-app' ? null : await published()
 const appChanged = () =>
   !succeeds('merge-base', '--is-ancestor', current.commit, 'HEAD') ||
   !succeeds('diff', '--quiet', current.commit, 'HEAD', '--', ...APP_PATHS)
@@ -61,6 +109,11 @@ if (flag === '--release-app') {
 
 const outputs = { release, deploy, ...(release ? {} : current) }
 if (process.env.GITHUB_OUTPUT) {
-  appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([k, v]) => `${k}=${v}\n`).join(''))
+  const lines = Object.entries(outputs).map(([k, v]) => {
+    const str = String(v)
+    if (/[\r\n]/.test(k) || /[\r\n]/.test(str)) fail(`refusing to write multiline output for ${k}.`)
+    return `${k}=${str}\n`
+  })
+  appendFileSync(process.env.GITHUB_OUTPUT, lines.join(''))
 }
 console.log(`plan-release: ${release ? 'release the app' : deploy ? 'deploy the site only' : 'nothing to do'}, because ${reason}.`)

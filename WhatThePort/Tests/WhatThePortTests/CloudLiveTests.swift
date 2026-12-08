@@ -56,7 +56,7 @@ struct CloudLiveTests {
         trap 'echo interrupted >> "$T.signal"; exit 130' INT
         sleep 600 & wait
         """
-        let installed = try await provider.run("mkdir -p $HOME/.local/bin && printf %s \(shellQuote(fake)) > $HOME/.local/bin/claude && chmod +x $HOME/.local/bin/claude",
+        let installed = try await provider.run("mkdir -p $HOME/.local/bin && printf %s \(Shell.quote(fake)) > $HOME/.local/bin/claude && chmod +x $HOME/.local/bin/claude",
                                                on: machine, timeout: 60)
         #expect(installed.succeeded, "\(installed.output)")
         let handle = try await provider.start(CloudScripts.run(handover: "live", session: session, directory: remoteRoot), on: machine)

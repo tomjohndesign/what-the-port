@@ -8,7 +8,8 @@ let url
 try {
   url = new URL(value)
 } catch {}
-if (url?.protocol !== 'https:' || url.hostname === 'whattheport.dev') {
+const host = url?.hostname.toLowerCase() ?? ''
+if (url?.protocol !== 'https:' || host === 'whattheport.dev' || host.endsWith('.whattheport.dev')) {
   console.error(`check-tip: TIP_URL must be an https link to the payment page${value ? `, not ${value}` : ''}.`)
   console.error('Add your Stripe Payment Link as TIP_URL in the Vercel project’s production environment. See README.md.')
   process.exit(1)

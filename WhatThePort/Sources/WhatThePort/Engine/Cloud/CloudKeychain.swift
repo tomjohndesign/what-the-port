@@ -27,6 +27,8 @@ enum CloudKeychain {
         return value.isEmpty ? nil : value
     }
 
+    /// Saves atomically using SecItemUpdate when an item already exists, never
+    /// deleting an existing credential before the replacement succeeds.
     @discardableResult
     static func save(_ value: String, for item: Item) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -35,13 +37,33 @@ enum CloudKeychain {
             kSecAttrService as String: service,
             kSecAttrAccount as String: item.rawValue,
         ]
-        SecItemDelete(match as CFDictionary)
-        guard !trimmed.isEmpty else { return true }
+        if trimmed.isEmpty {
+            let status = SecItemDelete(match as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(trimmed.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let updated = SecItemUpdate(match as CFDictionary, attributes as CFDictionary)
+        if updated == errSecSuccess { return true }
+        guard updated == errSecItemNotFound else { return false }
         var add = match
         add[kSecValueData as String] = Data(trimmed.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
-    static func has(_ item: Item) -> Bool { read(item) != nil }
+    /// Checks whether an item exists without decrypting its secret into memory.
+    static func has(_ item: Item) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: item.rawValue,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+    }
 }

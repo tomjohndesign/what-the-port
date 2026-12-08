@@ -61,30 +61,54 @@ final class ScanEngine: @unchecked Sendable {
     private var recordedSample: [String: Date] = [:]
     private var histories: [String: [Sample]] = [:]
     private var lastActive: [String: Date] = [:]
-    private var argsCache: [pid_t: (start: Date, args: ProcArgs?)] = [:]
+    private var missingCwdSince: [String: Date] = [:]
+    private var argsCache: [pid_t: (start: Date, args: ProcArgs)] = [:]
+    private var lastScanWall: Date?
+    private var lastScanUptime: TimeInterval?
+
+    /// A missing working directory must stay missing this long before marking
+    /// the server stale, avoiding false auto-stops on transient renames/mounts.
+    static let missingCwdDebounce: TimeInterval = 10
 
     func scan(_ config: ScanConfig) -> [Server] {
-        scan(config, sockets: SocketScanner.scan(), processes: ProcessInspector.allProcesses(), now: Date())
+        scan(config, sockets: SocketScanner.scan(), processes: ProcessInspector.allProcesses(),
+             now: Date(), uptime: ProcessInfo.processInfo.systemUptime)
     }
 
     /// Snapshot inputs keep ownership and sampling testable without real processes.
-    func scan(_ config: ScanConfig, sockets: SocketScan, processes: [pid_t: ProcSnapshot], now: Date) -> [Server] {
+    func scan(_ config: ScanConfig, sockets: SocketScan, processes: [pid_t: ProcSnapshot], now: Date,
+              uptime: TimeInterval? = nil) -> [Server] {
+        // Sleep time shouldn't count as idle time. When wall clock advances
+        // far ahead of awake systemUptime, shift every lastActive forward by
+        // the sleep gap so waking after hours doesn't auto-stop active servers.
+        if let uptime {
+            if let prevWall = lastScanWall, let prevUp = lastScanUptime {
+                let sleepGap = now.timeIntervalSince(prevWall) - (uptime - prevUp)
+                if sleepGap > 30 {
+                    lastActive = lastActive.mapValues { $0.addingTimeInterval(sleepGap) }
+                }
+            }
+            lastScanWall = now
+            lastScanUptime = uptime
+        }
+
         let ownership = ProcessTree(processes: processes, sockets: sockets)
         var sampled: [pid_t: (memory: UInt64, cpu: Double)] = [:]
 
         var servers: [Server] = []
         var seenKeys = Set<String>()
+        var seenPorts = Set<Int>()
         var livePids = Set<pid_t>()
 
         // Container runtimes publish ports from their own helper process, so
         // these rows belong to containers, not to that helper. Engines are
         // only asked about runtimes whose helper holds a port right now.
         var runtimeByPort: [Int: ContainerRuntime] = [:]
-        if config.showContainers {
-            for socket in sockets.listening where socket.port >= config.minPort && socket.port <= config.maxPort {
-                if let listener = processes[socket.pid], let runtime = runtime(of: listener) {
-                    runtimeByPort[socket.port] = runtime
-                }
+        var runtimeHelperPids = Set<pid_t>()
+        for socket in sockets.listening where socket.port >= config.minPort && socket.port <= config.maxPort {
+            if let listener = processes[socket.pid], let runtime = runtime(of: listener) {
+                runtimeHelperPids.insert(socket.pid)
+                if config.showContainers { runtimeByPort[socket.port] = runtime }
             }
         }
         // Forget own ports the helper let go of, so a container can use them later.
@@ -113,6 +137,7 @@ final class ScanEngine: @unchecked Sendable {
         }
 
         for socket in sockets.listening {
+            guard !seenPorts.contains(socket.port) else { continue }
             if socket.port >= config.minPort, socket.port <= config.maxPort, runtimeByPort[socket.port] != nil {
                 // A runtime port with no container behind it is the runtime's own.
                 guard let container = containers[socket.port] else { continue }
@@ -120,12 +145,31 @@ final class ScanEngine: @unchecked Sendable {
                 let server = containerServer(socket: socket, container: container, sample: state?.samples[container.id],
                                              startedAt: state?.startedAt[container.id], sockets: sockets, config: config, now: now)
                 seenKeys.insert(Self.key(port: socket.port, container: container))
+                seenPorts.insert(socket.port)
                 servers.append(server)
                 continue
             }
-            guard socket.port >= config.minPort, socket.port <= config.maxPort,
-                  Self.isAllowed(socket.command, allowlist: config.allowlist),
-                  let listener = processes[socket.pid] else { continue }
+            // Never expose container runtime helpers (including docker-proxy) as killable native servers.
+            if runtimeHelperPids.contains(socket.pid) || (!config.showContainers && socket.command == "docker-proxy") {
+                continue
+            }
+            guard socket.port >= config.minPort, socket.port <= config.maxPort else { continue }
+            // If the first PID recorded on a shared/dual-stack port exited or isn't allowlisted,
+            // fall back to another live allowlisted listener on the same port.
+            let chosen: (listener: ProcSnapshot, command: String)?
+            if Self.isAllowed(socket.command, allowlist: config.allowlist), let primary = processes[socket.pid] {
+                chosen = (primary, socket.command)
+            } else {
+                let peers = (sockets.listenerPidsByPort[socket.port] ?? []).sorted()
+                chosen = peers.compactMap { peerPid -> (ProcSnapshot, String)? in
+                    guard !runtimeHelperPids.contains(peerPid),
+                          let peer = processes[peerPid],
+                          (config.showContainers || peer.comm != "docker-proxy"),
+                          Self.isAllowed(peer.comm, allowlist: config.allowlist) else { return nil }
+                    return (peer, peer.comm)
+                }.first
+            }
+            guard let (listener, listenerCommand) = chosen else { continue }
 
             let service = ownership.service(containing: listener.pid)
             let root = rootProcess(for: listener, in: processes, ownership: ownership, service: service)
@@ -196,11 +240,34 @@ final class ScanEngine: @unchecked Sendable {
 
             let key = "\(socket.port)-\(root.pid)-\(root.startTime.timeIntervalSince1970)"
             seenKeys.insert(key)
+            seenPorts.insert(socket.port)
             let connections = sockets.inboundConnections[socket.port] ?? 0
             // Time spent paused doesn't count as idle.
             if listener.isStopped || cpuPercent >= 2 || connections > 0 || lastActive[key] == nil {
                 lastActive[key] = now
             }
+
+            let rawCwdExists = cwd.map { FileManager.default.fileExists(atPath: $0) } ?? true
+            let cwdExists: Bool
+            if rawCwdExists {
+                missingCwdSince[key] = nil
+                cwdExists = true
+            } else if uptime != nil {
+                let firstMissing = missingCwdSince[key] ?? now
+                missingCwdSince[key] = firstMissing
+                cwdExists = now.timeIntervalSince(firstMissing) < Self.missingCwdDebounce
+            } else {
+                cwdExists = false
+            }
+
+            let launcherArgs = args(for: launcher).map { raw in
+                raw.environment.isEmpty && !environment.isEmpty
+                    ? ProcArgs(executablePath: raw.executablePath, arguments: raw.arguments, environment: environment)
+                    : raw
+            }
+
+            let isProtected = config.protected.contains(listenerCommand)
+                || tree.contains { config.protected.contains($0.0.comm) }
 
             var history = histories[key] ?? []
             history.append(Sample(time: now, memory: memory, cpu: cpuPercent))
@@ -211,12 +278,12 @@ final class ScanEngine: @unchecked Sendable {
                 port: socket.port,
                 pid: listener.pid,
                 rootPid: root.pid,
-                processName: socket.command,
+                processName: listenerCommand,
                 addresses: socket.addresses,
                 cwd: cwd,
-                cwdExists: cwd.map { FileManager.default.fileExists(atPath: $0) } ?? true,
+                cwdExists: cwdExists,
                 command: command,
-                launch: args(for: launcher),
+                launch: launcherArgs,
                 launchDirectory: inspector.currentDirectory(launcher.pid) ?? cwd,
                 startedAt: root.startTime,
                 project: project,
@@ -231,13 +298,14 @@ final class ScanEngine: @unchecked Sendable {
                 connections: connections,
                 history: history,
                 lastActive: lastActive[key] ?? now,
-                isProtected: config.protected.contains(socket.command),
+                isProtected: isProtected,
                 isPaused: listener.isStopped
             ))
         }
 
         histories = histories.filter { seenKeys.contains($0.key) }
         lastActive = lastActive.filter { seenKeys.contains($0.key) }
+        missingCwdSince = missingCwdSince.filter { seenKeys.contains($0.key) }
         previousCPU = previousCPU.filter { livePids.contains($0.key) }
         recordedSample = recordedSample.filter { seenKeys.contains($0.key) }
         argsCache = argsCache.filter { processes[$0.key] != nil }
@@ -424,7 +492,9 @@ final class ScanEngine: @unchecked Sendable {
 
     private func args(for process: ProcSnapshot) -> ProcArgs? {
         if let cached = argsCache[process.pid], cached.start == process.startTime { return cached.args }
-        let args = inspector.arguments(process.pid)
+        guard let args = inspector.arguments(process.pid) else { return nil }
+        // Only cache positive lookups; transient sysctl failures (e.g. mid-execve)
+        // must not permanently poison detection or restartability.
         argsCache[process.pid] = (process.startTime, args)
         return args
     }

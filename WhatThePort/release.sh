@@ -7,7 +7,7 @@ if [[ $# -ne 2 || -z "${1:-}" || -z "${2:-}" ]]; then
     echo "Usage: $0 <version> <build-number>" >&2
     exit 1
 fi
-if [[ -f update-config.env ]]; then
+if [[ -z "${CI:-}" && -f update-config.env ]]; then
     source update-config.env
 fi
 export WTP_VERSION="$1" WTP_BUILD="$2"
@@ -53,20 +53,38 @@ TOOLS=".build/artifacts/sparkle/Sparkle/bin"
 APP=".build/WhatThePort.app"
 
 notarize() {
-    local SUBMISSION SUBMISSION_ID STATUS
-    SUBMISSION="$(xcrun notarytool submit "$1" "${NOTARY_AUTH[@]}" --wait --output-format json)"
+    local SUBMISSION SUBMISSION_ID STATUS RC=0
+    # Keep stderr separate from stdout so any xcrun/notarytool warnings never corrupt JSON parsing.
+    SUBMISSION="$(xcrun notarytool submit "$1" "${NOTARY_AUTH[@]}" --wait --timeout 20m --output-format json)" || RC=$?
     echo "${SUBMISSION}"
-    read -r SUBMISSION_ID STATUS < <(python3 -c 'import json, sys; s = json.load(sys.stdin); print(s["id"], s["status"])' <<< "${SUBMISSION}")
-    if [[ "${STATUS}" != "Accepted" ]]; then
-        xcrun notarytool log "${SUBMISSION_ID}" "${NOTARY_AUTH[@]}" >&2 || true
-        echo "Notarization of $1 finished with status ${STATUS}." >&2
+    {
+        IFS= read -r STATUS || STATUS="Error"
+        IFS= read -r SUBMISSION_ID || SUBMISSION_ID=""
+    } < <(python3 -c '
+import json, sys
+try:
+    s = json.load(sys.stdin)
+    print(s.get("status", "Unknown"))
+    print(s.get("id", ""))
+except Exception:
+    print("Error")
+    print("")
+' <<< "${SUBMISSION}")
+    if [[ ${RC} -ne 0 || "${STATUS}" != "Accepted" ]]; then
+        if [[ -n "${SUBMISSION_ID}" ]]; then
+            xcrun notarytool log "${SUBMISSION_ID}" "${NOTARY_AUTH[@]}" >&2 || true
+        fi
+        echo "Notarization of $1 failed (exit=${RC}, status=${STATUS})." >&2
         exit 1
     fi
 }
 
 if [[ ${#NOTARY_AUTH[@]} -gt 0 ]]; then
-    ditto -c -k --sequesterRsrc --keepParent "${APP}" .build/notarize.zip
-    notarize .build/notarize.zip
+    NOTARIZE_ZIP=".build/notarize.zip"
+    rm -f "${NOTARIZE_ZIP}"
+    ditto -c -k --sequesterRsrc --keepParent "${APP}" "${NOTARIZE_ZIP}"
+    notarize "${NOTARIZE_ZIP}"
+    rm -f "${NOTARIZE_ZIP}"
     xcrun stapler staple "${APP}"
     xcrun stapler validate "${APP}"
     spctl --assess --type execute --verbose=2 "${APP}"
@@ -93,8 +111,30 @@ SIGNATURE="$("${TOOLS}/sign_update" ${SPARKLE_KEY[@]+"${SPARKLE_KEY[@]}"} -p "${
 # Check against the key embedded in the app, not just the one that signed.
 swift scripts/verify-update-signature.swift "${SPARKLE_PUBLIC_KEY}" "${STAGED_ARCHIVE}" "${SIGNATURE}"
 "${TOOLS}/generate_appcast" ${SPARKLE_KEY[@]+"${SPARKLE_KEY[@]}"} --download-url-prefix "${SPARKLE_FEED_URL%/*}/" "${STAGING}/updates"
+# Also verify the actual signature written into appcast.xml matches the archive.
+FEED_SIG="$(python3 -c '
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"<item>[\s\S]*?<sparkle:version>" + re.escape(sys.argv[2]) + r"</sparkle:version>[\s\S]*?sparkle:edSignature=\"([^\"]+)\"", xml)
+if not m:
+    sys.exit(1)
+print(m.group(1))
+' "${STAGING}/updates/appcast.xml" "${WTP_BUILD}")"
+swift scripts/verify-update-signature.swift "${SPARKLE_PUBLIC_KEY}" "${STAGED_ARCHIVE}" "${FEED_SIG}"
 # Only expose artifacts after signing and feed generation both succeed.
-ditto "${STAGING}/updates" "${UPDATES}"
+# Roll back to the previous updates directory if the swap fails partway.
+BACKUP="${UPDATES}.prev.$$"
+rm -rf "${BACKUP}"
+if [[ -d "${UPDATES}" ]]; then
+    mv "${UPDATES}" "${BACKUP}"
+fi
+if ! mv "${STAGING}/updates" "${UPDATES}"; then
+    if [[ -d "${BACKUP}" ]]; then
+        mv "${BACKUP}" "${UPDATES}" || true
+    fi
+    exit 1
+fi
+rm -rf "${BACKUP}"
 
 echo "Prepared ${ARCHIVE}, ${UPDATES}/appcast.xml and .build/WhatThePort.dmg"
 echo "Publish the updates directory at ${SPARKLE_FEED_URL%/*}/ and replace the website download with .build/WhatThePort.dmg."

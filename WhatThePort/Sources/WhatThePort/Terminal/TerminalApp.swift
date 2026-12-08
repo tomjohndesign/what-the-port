@@ -294,7 +294,7 @@ final class TerminalApp {
             let servers = visibleServers.filter { selection.contains($0.port) }
             guard !servers.isEmpty else { return }
             let memory = ServerResources(servers).memory
-            servers.forEach { monitor.stop($0) }
+            monitor.stop(servers)
             setCleaning(false)
             show("Stopping \(servers.count) \(servers.count == 1 ? "server" : "servers") · freeing \(Format.bytesString(memory))")
         case .escape, .character("c"):
@@ -492,7 +492,13 @@ final class TerminalApp {
             show("Can’t restart :\(server.port): its command or folder is gone", isError: true)
             return
         }
-        monitor.restart(server)
+        let port = server.port
+        monitor.restart(server) { [weak self] ok in
+            if !ok {
+                self?.show("Couldn’t restart :\(port)", isError: true)
+                self?.setNeedsRender()
+            }
+        }
         if let agent = server.agent {
             show("Restarting :\(server.port) outside the \(agent.kind.rawValue) session")
         } else {

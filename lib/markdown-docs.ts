@@ -1,7 +1,7 @@
 import { SITE_DESCRIPTION, SITE_URL, getGuides, getOverview, guideMarkdown } from './content'
 
 // Plain-text versions of the site for agents and LLMs. Served at /index.md,
-// /guides.md, /guides/<slug>.md (see middleware.ts), /llms.txt and /llms-full.txt.
+// /guides.md, /guides/<slug>.md (see proxy.ts), /llms.txt and /llms-full.txt.
 
 export function guidesIndexMarkdown() {
   return [
@@ -57,6 +57,8 @@ export function markdownResponse(body: string, canonical?: string) {
   const headers: Record<string, string> = {
     'content-type': 'text/markdown; charset=utf-8',
     'cache-control': 'public, max-age=0, must-revalidate',
+    vary: 'Accept',
+    'x-content-type-options': 'nosniff',
   }
   // Search engines index the HTML page, not its Markdown copy.
   if (canonical) headers.link = `<${canonical}>; rel="canonical"`

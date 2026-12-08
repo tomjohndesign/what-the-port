@@ -39,10 +39,18 @@ enum CommandLineTool {
     /// success or when the password prompt is cancelled.
     static func install() -> String? {
         guard let target = executablePath else { return L10n.text("Move WhatThePort to Applications first.") }
+        guard !target.contains("\n"), !target.contains("\r"), !target.contains("\0") else {
+            return L10n.text("The command couldn’t be installed.")
+        }
         let fileManager = FileManager.default
         let directory = (linkPath as NSString).deletingLastPathComponent
         if fileManager.isWritableFile(atPath: directory) {
             do {
+                var isDir: ObjCBool = false
+                if (try? fileManager.destinationOfSymbolicLink(atPath: linkPath)) == nil,
+                   fileManager.fileExists(atPath: linkPath, isDirectory: &isDir), isDir.boolValue {
+                    return L10n.text("The command couldn’t be installed.")
+                }
                 if (try? fileManager.destinationOfSymbolicLink(atPath: linkPath)) != nil || fileManager.fileExists(atPath: linkPath) {
                     try fileManager.removeItem(atPath: linkPath)
                 }
@@ -52,12 +60,22 @@ enum CommandLineTool {
                 return error.localizedDescription
             }
         }
-        return runAsAdministrator("mkdir -p \(shellQuote(directory)) && ln -sfn \(shellQuote(target)) \(shellQuote(linkPath))")
+        let quotedDir = Shell.quote(directory)
+        let quotedTarget = Shell.quote(target)
+        let quotedLink = Shell.quote(linkPath)
+        // Refuse to symlink inside an existing non-symlink directory, and use full system binary paths.
+        return runAsAdministrator(
+            "if [ -d \(quotedLink) ] && [ ! -L \(quotedLink) ]; then exit 1; fi; " +
+            "/bin/mkdir -p \(quotedDir) && /bin/ln -sfn \(quotedTarget) \(quotedLink)"
+        )
     }
 
     /// Removes the link, but only if it's ours.
     static func uninstall() -> String? {
-        guard state == .installed else { return nil }
+        guard state == .installed, let target = executablePath else { return nil }
+        guard !target.contains("\n"), !target.contains("\r"), !target.contains("\0") else {
+            return L10n.text("The command couldn’t be installed.")
+        }
         let directory = (linkPath as NSString).deletingLastPathComponent
         if FileManager.default.isWritableFile(atPath: directory) {
             do {
@@ -67,20 +85,31 @@ enum CommandLineTool {
                 return error.localizedDescription
             }
         }
-        return runAsAdministrator("rm -f \(shellQuote(linkPath))")
+        // Re-verify the symlink target as root after password entry to close the TOCTOU window.
+        let quotedLink = Shell.quote(linkPath)
+        let quotedTarget = Shell.quote(target)
+        return runAsAdministrator(
+            "if [ -L \(quotedLink) ] && [ \"$(/usr/bin/readlink \(quotedLink))\" = \(quotedTarget) ]; then /bin/rm -f \(quotedLink); fi"
+        )
+    }
+
+    static func appleScriptEscape(_ command: String) -> String? {
+        guard !command.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+        return command
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
     }
 
     private static func runAsAdministrator(_ command: String) -> String? {
-        let escaped = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        guard let escaped = appleScriptEscape(command),
+              let script = NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges") else {
+            return L10n.text("The command couldn’t be installed.")
+        }
         var error: NSDictionary?
-        NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")?.executeAndReturnError(&error)
+        script.executeAndReturnError(&error)
         guard let error else { return nil }
         // -128: the password prompt was cancelled.
         if error[NSAppleScript.errorNumber] as? Int == -128 { return nil }
         return error[NSAppleScript.errorMessage] as? String ?? L10n.text("The command couldn’t be installed.")
-    }
-
-    private static func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

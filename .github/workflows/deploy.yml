@@ -15,6 +15,10 @@ on:
         description: Release a new app version now, instead of waiting for the daily release
         type: boolean
         default: false
+      allow_adhoc:
+        description: Allow an unsigned ad-hoc release if signing secrets are not configured
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,11 +40,11 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       commit: ${{ steps.plan.outputs.commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
 
@@ -51,7 +55,7 @@ jobs:
         run: |
           args=()
           if [ "$RELEASE_APP" = true ]; then args=(--release-app); fi
-          node scripts/plan-release.mjs "$GITHUB_EVENT_NAME" "${args[@]}"
+          node scripts/plan-release.mjs "$GITHUB_EVENT_NAME" ${args[@]+"${args[@]}"}
 
   build-app:
     needs: plan
@@ -61,15 +65,24 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+
+      - name: Run Swift and updater script tests
+        run: |
+          python3 WhatThePort/scripts/test-configure-updates.py
+          ./WhatThePort/test.sh
+
+      # Install hash-pinned dmgbuild before any signing keys touch the runner.
+      - name: Prepare hash-pinned DMG builder
+        run: ./WhatThePort/make-dmg.sh --prepare-only
 
       # This commit gets its own version, recorded in dist/release.json.
       - name: Set the release version
         run: node scripts/set-release-version.mjs
 
-      # Release signing turns on once every signing secret exists. Until then, build ad-hoc.
+      # Release signing is required by default. Ad-hoc releases require explicit opt-in.
       - name: Choose signing mode
         id: mode
         env:
@@ -80,6 +93,7 @@ jobs:
           NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          ALLOW_ADHOC: ${{ inputs.allow_adhoc }}
         run: |
           missing=()
           for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY NOTARY_API_KEY_ID \
@@ -88,11 +102,11 @@ jobs:
           done
           if [ ${#missing[@]} -eq 0 ]; then
             echo "mode=release" >> "$GITHUB_OUTPUT"
-          elif [ ${#missing[@]} -eq 7 ]; then
-            echo "::notice::No signing secrets configured. Building an ad-hoc signed app without updates."
+          elif [ ${#missing[@]} -eq 7 ] && [ "$ALLOW_ADHOC" = true ]; then
+            echo "::warning::Explicitly opted into ad-hoc signed release without updates."
             echo "mode=adhoc" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::Release signing is partly configured. Missing: ${missing[*]}. See WhatThePort/UPDATES.md."
+            echo "::error::Release signing is missing: ${missing[*]}. Refusing to publish an unsigned production build."
             exit 1
           fi
 
@@ -100,7 +114,7 @@ jobs:
         if: steps.mode.outputs.mode == 'adhoc'
         run: |
           ./WhatThePort/build-app.sh
-          codesign --verify --strict WhatThePort/.build/WhatThePort.app
+          codesign --verify --deep --strict WhatThePort/.build/WhatThePort.app
           ./WhatThePort/make-dmg.sh
           mkdir -p dist
           cp WhatThePort/.build/WhatThePort.dmg dist/WhatThePort.dmg
@@ -118,14 +132,34 @@ jobs:
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
-          echo "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+
+          (umask 077
+           printf '%s' "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+           printf '%s\n' "$NOTARY_API_KEY" > "$RUNNER_TEMP/notary-key.p8"
+           printf '%s\n' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle-key")
+
           security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -f pkcs12 \
             -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/developer-id.p12"
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+
           curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
-          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain" || true
+          expected_ca_sha="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
+          actual_ca_sha="$(shasum -a 256 "$RUNNER_TEMP/DeveloperIDG2CA.cer" | awk '{ print $1 }')"
+          if [ "$actual_ca_sha" != "$expected_ca_sha" ]; then
+            echo "::error::DeveloperIDG2CA.cer SHA-256 mismatch: $actual_ca_sha"
+            exit 1
+          fi
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+
+          existing_keychains=()
+          while IFS= read -r line; do
+            trimmed="${line#"${line%%[![:space:]]*}"}"
+            trimmed="${trimmed#\"}"
+            trimmed="${trimmed%\"}"
+            if [ -n "$trimmed" ]; then existing_keychains+=("$trimmed"); fi
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" ${existing_keychains[@]+"${existing_keychains[@]}"}
 
           identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
           if [ -z "$identity" ]; then
@@ -133,10 +167,6 @@ jobs:
             exit 1
           fi
           echo "CODE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
-
-          (umask 077
-           printf '%s\n' "$NOTARY_API_KEY" > "$RUNNER_TEMP/notary-key.p8"
-           printf '%s\n' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle-key")
 
       - name: Build, notarize and sign the update
         if: steps.mode.outputs.mode == 'release'
@@ -159,18 +189,50 @@ jobs:
         if: always() && steps.mode.outputs.mode == 'release'
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
-          rm -f "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/sparkle-key"
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/DeveloperIDG2CA.cer" \
+                "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/sparkle-key"
+
+      - name: Record artifact digests
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const sha = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+            const meta = JSON.parse(fs.readFileSync("dist/release.json", "utf8"));
+            meta.dmgSha256 = sha("dist/WhatThePort.dmg");
+            const feed = "dist/updates/appcast.xml";
+            if (fs.existsSync(feed)) {
+              const xml = fs.readFileSync(feed, "utf8");
+              const url = xml.match(/<enclosure[^>]*\surl="([^"]+)"/)?.[1] ?? "";
+              const name = url.split("/").pop();
+              if (name && fs.existsSync(`dist/updates/${name}`)) {
+                meta.archive = name;
+                meta.archiveSha256 = sha(`dist/updates/${name}`);
+              }
+            }
+            fs.writeFileSync("dist/release.json", `${JSON.stringify(meta, null, 2)}\n`);
+          '
 
       - name: Verify the download
+        env:
+          SIGN_MODE: ${{ steps.mode.outputs.mode }}
         run: |
           hdiutil verify dist/WhatThePort.dmg
+          if [ "$SIGN_MODE" = release ]; then
+            xcrun stapler validate dist/WhatThePort.dmg
+            spctl --assess --type open --context context:primary-signature --verbose=2 dist/WhatThePort.dmg
+          fi
           mount="$(mktemp -d)"
+          trap 'hdiutil detach "$mount" -quiet || true; rmdir "$mount" 2>/dev/null || true' EXIT
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" dist/WhatThePort.dmg
-          codesign --verify --strict "$mount/WhatThePort.app"
+          codesign --verify --deep --strict "$mount/WhatThePort.app"
+          if [ "$SIGN_MODE" = release ]; then
+            xcrun stapler validate "$mount/WhatThePort.app"
+            spctl --assess --type execute --verbose=2 "$mount/WhatThePort.app"
+          fi
           test "$(readlink "$mount/Applications")" = /Applications
-          hdiutil detach "$mount"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mac-app
           path: dist/
@@ -185,14 +247,14 @@ jobs:
       (needs.build-app.result == 'success' || needs.build-app.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check deployment configuration
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
           for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
             if [ -z "${!name}" ]; then
@@ -201,13 +263,13 @@ jobs:
             fi
           done
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: npm
 
       # Signed builds also bring public/updates/ with the Sparkle feed and archive.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: needs.plan.outputs.release == 'true'
         with:
           name: mac-app
@@ -221,45 +283,101 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
           COMMIT: ${{ needs.plan.outputs.commit }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
         run: |
-          fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
+          fetch() { curl -fsSL --max-time 60 --retry 3 -o "$2" "$1"; }
           fetch "$SITE/WhatThePort.dmg" public/WhatThePort.dmg
-          # Ad-hoc releases have no feed. Any other failure stops the deploy rather than drop it.
           mkdir -p public/updates
-          status="$(curl -sSL --retry 3 -o public/updates/appcast.xml -w '%{http_code}' "$SITE/updates/appcast.xml")"
+          status="$(curl -sSL --max-time 30 --retry 3 -o public/updates/appcast.xml -w '%{http_code}' "$SITE/updates/appcast.xml")"
           if [ "$status" = 200 ]; then
             archive="$(grep -o '<enclosure[^>]* url="[^"]*"' public/updates/appcast.xml | head -1 | sed 's/.* url="\([^"]*\)"/\1/')"
             case "$archive" in
               "$SITE"/updates/*.zip) fetch "$archive" "public/updates/${archive##*/}" ;;
               *) echo "::error::The published feed's archive isn't on $SITE: $archive"; exit 1 ;;
             esac
-          elif [ "$status" = 404 ]; then
+          elif [ "$status" = 404 ] && [ -z "$SPARKLE_PUBLIC_KEY" ]; then
             rm -r public/updates
           else
-            echo "::error::Couldn't read the published feed (HTTP $status)."
+            echo "::error::Couldn't read the published feed (HTTP $status) while SPARKLE_PUBLIC_KEY is configured."
             exit 1
           fi
-          printf '{\n  "version": "%s",\n  "build": "%s",\n  "commit": "%s"\n}\n' \
-            "$VERSION" "$BUILD" "$COMMIT" > public/release.json
+          # Preserve live release.json (including digests) after validating against plan outputs.
+          node -e '
+            const fs = require("node:fs");
+            const expected = { version: process.env.VERSION, build: process.env.BUILD, commit: process.env.COMMIT };
+            fetch(`${process.env.SITE}/release.json`, { signal: AbortSignal.timeout(15000) })
+              .then(async (r) => (r.ok ? r.json() : null), () => null)
+              .then((live) => {
+                const out = { ...expected };
+                if (live && String(live.build) === expected.build && String(live.version) === expected.version && live.commit === expected.commit) {
+                  if (typeof live.dmgSha256 === "string" && /^[0-9a-f]{64}$/.test(live.dmgSha256)) out.dmgSha256 = live.dmgSha256;
+                  if (typeof live.archive === "string" && /^[A-Za-z0-9._-]+\.zip$/.test(live.archive)) out.archive = live.archive;
+                  if (typeof live.archiveSha256 === "string" && /^[0-9a-f]{64}$/.test(live.archiveSha256)) out.archiveSha256 = live.archiveSha256;
+                }
+                fs.writeFileSync("public/release.json", `${JSON.stringify(out, null, 2)}\n`);
+              });
+          '
           ls -R public/updates public/release.json 2>/dev/null || true
 
       # The released app's version, for the checks below and the site's structured data.
       - name: Set the app version
         run: node scripts/set-release-version.mjs --published public/release.json
 
-      - name: Verify the download
-        run: VERCEL_ENV=production node scripts/check-download.mjs
+      - name: Verify the download and signatures
+        env:
+          VERCEL_ENV: production
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: node scripts/check-download.mjs
 
-      - name: Install dependencies and Vercel CLI
+      - name: Install dependencies and run site checks
         run: |
           npm ci
+          npm run test:resources
+          npx next typegen
+          npx tsc --noEmit
           npm install --global vercel@59.6.2
 
       - name: Pull production configuration
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: vercel pull --yes --environment=production
 
       - name: Build the site
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
         run: vercel build --prod
 
       - name: Deploy to production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: vercel deploy --prebuilt --prod --yes
+
+      - name: Smoke-test production
+        env:
+          SITE: https://whattheport.dev
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: |
+          expected_build="$(node -p 'JSON.parse(require("node:fs").readFileSync("public/release.json","utf8")).build')"
+          for attempt in 1 2 3; do
+            ok=true
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/")" = 200 || ok=false
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/usage/unknown")" = 404 || ok=false
+            test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$SITE/usage/active")" = 405 || ok=false
+            test "$(curl -sS -I -o /dev/null -w '%{http_code}' "$SITE/WhatThePort.dmg")" = 200 || ok=false
+            live_build="$(curl -fsS "$SITE/release.json" | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); console.log(d.build ?? "")' 2>/dev/null || true)"
+            test "$live_build" = "$expected_build" || ok=false
+            if [ -n "$SPARKLE_PUBLIC_KEY" ]; then
+              test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/updates/appcast.xml")" = 200 || ok=false
+            fi
+            if [ "$ok" = true ]; then
+              echo "Production smoke checks passed for build $expected_build."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Production smoke checks failed for build $expected_build."
+          exit 1

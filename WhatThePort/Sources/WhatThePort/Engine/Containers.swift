@@ -39,9 +39,16 @@ struct ContainerRuntime: Hashable {
         let joined = arguments.joined(separator: " ")
         if let range = joined.range(of: "/.colima/_lima/") {
             // Lima instance `colima` is Colima's default profile, `colima-work` is profile `work`.
-            let instance = joined[range.upperBound...].prefix { $0 != "/" && $0 != " " }
-            let profile = instance == "colima" ? "default" : String(instance.dropFirst("colima-".count))
-            guard instance.hasPrefix("colima"), !profile.isEmpty else { return nil }
+            let instance = String(joined[range.upperBound...].prefix { $0 != "/" && $0 != " " })
+            let profile: String
+            if instance == "colima" {
+                profile = "default"
+            } else if instance.hasPrefix("colima-") {
+                profile = String(instance.dropFirst("colima-".count))
+            } else {
+                return nil
+            }
+            guard Shell.isSafeProfileName(profile) else { return nil }
             let name = profile == "default" ? "Colima" : "Colima \(profile)"
             return ContainerRuntime(name: name, socketPath: home + "/.colima/\(profile)/docker.sock")
         }
@@ -96,7 +103,8 @@ struct ContainerInfo: Equatable {
     /// process they run was taken off the protected list. An image named on
     /// that list counts too.
     func isProtected(by names: Set<String>) -> Bool {
-        if names.contains(imageName.lowercased()) { return true }
+        let lowerImage = imageName.lowercased()
+        if names.contains(where: { $0.lowercased() == lowerImage }) { return true }
         guard let service, service.holdsData else { return false }
         return service.nativeProcesses.isEmpty || !names.isDisjoint(with: service.nativeProcesses)
     }
@@ -183,7 +191,8 @@ enum DockerEngine {
     }
 
     private static func configuredImage(_ id: String, runtime: ContainerRuntime) -> String? {
-        guard let body = request("GET", "/containers/\(id)/json", runtime: runtime),
+        guard Shell.isSafeContainerID(id),
+              let body = request("GET", "/containers/\(id)/json", runtime: runtime),
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
         return parseConfiguredImage(json)
     }
@@ -193,13 +202,15 @@ enum DockerEngine {
     }
 
     static func usage(_ id: String, runtime: ContainerRuntime) -> ContainerUsage? {
-        guard let body = request("GET", "/containers/\(id)/stats?stream=false&one-shot=true", runtime: runtime),
+        guard Shell.isSafeContainerID(id),
+              let body = request("GET", "/containers/\(id)/stats?stream=false&one-shot=true", runtime: runtime),
               let stats = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
         return parseUsage(stats)
     }
 
     static func startedAt(_ id: String, runtime: ContainerRuntime) -> Date? {
-        guard let body = request("GET", "/containers/\(id)/json", runtime: runtime),
+        guard Shell.isSafeContainerID(id),
+              let body = request("GET", "/containers/\(id)/json", runtime: runtime),
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let state = json["State"] as? [String: Any],
               let started = state["StartedAt"] as? String else { return nil }
@@ -226,6 +237,10 @@ enum DockerEngine {
     }
 
     private static func post(_ action: String, _ container: ContainerInfo, resumingFirst: Bool = false, completion: ((Bool) -> Void)?) {
+        guard Shell.isSafeContainerID(container.id) else {
+            if let completion { DispatchQueue.main.async { completion(false) } }
+            return
+        }
         DispatchQueue.global().async {
             // A paused container can't act on SIGTERM until it's running again.
             if resumingFirst { _ = request("POST", "/containers/\(container.id)/unpause", runtime: container.runtime) }
@@ -238,7 +253,7 @@ enum DockerEngine {
     // MARK: - Parsing
 
     static func parseContainer(_ json: [String: Any], runtime: ContainerRuntime) -> ContainerInfo? {
-        guard let id = json["Id"] as? String else { return nil }
+        guard let id = json["Id"] as? String, Shell.isSafeContainerID(id) else { return nil }
         let ports = (json["Ports"] as? [[String: Any]] ?? []).compactMap { port -> Int? in
             guard (port["Type"] as? String) == "tcp" else { return nil }
             return port["PublicPort"] as? Int
@@ -285,7 +300,11 @@ enum DockerEngine {
         var buffer = [UInt8](repeating: 0, count: 16 * 1024)
         while true {
             let count = recv(fd, &buffer, buffer.count, 0)
-            if count <= 0 { break }
+            if count == 0 { break }
+            if count < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
             response.append(buffer, count: count)
         }
         return parseResponse(response)
@@ -302,6 +321,7 @@ enum DockerEngine {
     private static func send(_ method: String, _ path: String, runtime: ContainerRuntime, timeout: Int, readTimeout: Int? = nil) -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return -1 }
+        Shell.setCloseOnExec(fd)
         var sendTime = timeval(tv_sec: timeout, tv_usec: 0)
         var readTime = timeval(tv_sec: readTimeout ?? timeout, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &readTime, socklen_t(MemoryLayout<timeval>.size))
@@ -322,9 +342,22 @@ enum DockerEngine {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
+        guard connected == 0 else { close(fd); return -1 }
         let message = "\(method) \(path) HTTP/1.0\r\nHost: docker\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        let sent = connected == 0 ? message.utf8CString.withUnsafeBufferPointer { Darwin.send(fd, $0.baseAddress, $0.count - 1, 0) } : -1
-        guard sent == message.utf8.count else { close(fd); return -1 }
+        let bytes = Array(message.utf8)
+        var offset = 0
+        while offset < bytes.count {
+            let sent = bytes.withUnsafeBytes { raw in
+                Darwin.send(fd, raw.baseAddress!.advanced(by: offset), bytes.count - offset, 0)
+            }
+            if sent < 0 {
+                if errno == EINTR { continue }
+                close(fd)
+                return -1
+            }
+            if sent == 0 { close(fd); return -1 }
+            offset += sent
+        }
         return fd
     }
 
@@ -356,7 +389,8 @@ enum DockerEngine {
         let crlf = Data("\r\n".utf8)
         while let line = data.range(of: crlf, in: index..<data.endIndex),
               let sizeText = String(data: data[index..<line.lowerBound], encoding: .ascii),
-              let size = Int(sizeText.split(separator: ";").first ?? "", radix: 16), size > 0 {
+              let hex = sizeText.split(separator: ";").first?.trimmingCharacters(in: .whitespaces),
+              let size = Int(hex, radix: 16), size > 0 {
             let start = line.upperBound
             let end = data.index(start, offsetBy: size, limitedBy: data.endIndex) ?? data.endIndex
             result.append(data[start..<end])

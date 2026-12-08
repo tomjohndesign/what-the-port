@@ -155,7 +155,7 @@ private struct LidDiagram: View {
             let length: CGFloat = 72
             func point(_ degrees: Double, _ radius: CGFloat) -> CGPoint {
                 let radians = degrees * .pi / 180
-                return CGPoint(x: hinge.x + radius * cos(radians), y: hinge.y - radius * sin(radians))
+                return CGPoint(x: hinge.x + radius * CGFloat(Foundation.cos(radians)), y: hinge.y - radius * CGFloat(Foundation.sin(radians)))
             }
             func ray(_ degrees: Int) -> Path {
                 var path = Path()

@@ -90,10 +90,15 @@ struct ProjectSnapshot: Codable, Equatable {
         let newTree = try Git.required(["write-tree"], in: root, environment: environment)
         let result = try Git.required(["commit-tree", newTree, "-p", commit, "-m", "Work from the cloud while the lid was closed"],
                                       in: root, environment: Git.identity)
-        var name = Self.branchName(base: branch, stamp: stamp)
+        var baseName = Self.branchName(base: branch, stamp: stamp)
+        // Avoid git ref D/F conflict when a local branch named `wtp` already exists.
+        if Git.run(["rev-parse", "--verify", "-q", "refs/heads/wtp"], in: root).status == 0 {
+            baseName = baseName.replacingOccurrences(of: "wtp/", with: "wtp-")
+        }
+        var name = baseName
         var suffix = 2
         while Git.run(["rev-parse", "--verify", "-q", "refs/heads/\(name)"], in: root).status == 0 {
-            name = Self.branchName(base: branch, stamp: stamp) + "-\(suffix)"
+            name = baseName + "-\(suffix)"
             suffix += 1
         }
         _ = try Git.required(["branch", name, result], in: root)

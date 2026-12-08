@@ -11,6 +11,11 @@ DerivedData/
 # Node
 node_modules/
 .next/
+next-env.d.ts
+tsconfig.tsbuildinfo
+
+# Python
+__pycache__/
 
 # Conductor
 .context/

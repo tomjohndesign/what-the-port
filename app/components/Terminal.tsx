@@ -440,7 +440,6 @@ export function TerminalWindow({ visible = true, desktop = false }: { visible?: 
       setInput('')
       setTyping(false)
       launch()
-      if (desktop) windowRef.current?.focus({ preventScroll: true })
     })
     return () => timers.forEach(clearTimeout)
   }, [visible, desktop, launch])
@@ -1149,7 +1148,7 @@ export function TerminalWindow({ visible = true, desktop = false }: { visible?: 
                   {process.command}
                 </span>
                 <Spacer />
-                <T3>{String(pid + index).padEnd(8)}</T3>
+                <T3>{String(process.pid).padEnd(8)}</T3>
                 <span>{'━'.repeat(filled)}</span>
                 <span className={styles.tuiFaint}>{'─'.repeat(8 - filled)}</span>
                 <span className={styles.tuiMemory} style={{ width: '10ch' }}>
@@ -1367,7 +1366,14 @@ export function TerminalWindow({ visible = true, desktop = false }: { visible?: 
     }
   }
 
-  if (closed) return null
+  if (closed) {
+    if (desktop) return null
+    return (
+      <button type="button" className={styles.github} onClick={() => setClosed(false)}>
+        Reopen wtp
+      </button>
+    )
+  }
 
   return (
     <div
@@ -1382,7 +1388,7 @@ export function TerminalWindow({ visible = true, desktop = false }: { visible?: 
         data-focused={focused}
         tabIndex={0}
         role="application"
-        aria-label="wtp demo terminal. Arrow keys to move, space for actions, q to quit."
+        aria-label="wtp demo terminal. Click to focus; arrow keys to move, space for actions, q to quit."
         onKeyDown={onKeyDown}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -1391,9 +1397,9 @@ export function TerminalWindow({ visible = true, desktop = false }: { visible?: 
       >
         <div className={styles.terminalTitle} data-draggable={desktop} onPointerDown={startGesture(null)} {...pointerHandlers}>
           <span className={styles.trafficLights}>
-            <button type="button" aria-label="Close" onClick={() => setClosed(true)} />
-            <button type="button" aria-label="Minimize" tabIndex={-1} />
-            <button type="button" aria-label="Zoom" tabIndex={-1} />
+            <button type="button" aria-label="Close terminal" onClick={() => setClosed(true)} />
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
           </span>
           {mode === 'tui' ? 'wtp' : '-zsh'} — {cols}×{rows}
         </div>

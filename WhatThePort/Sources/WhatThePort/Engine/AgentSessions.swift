@@ -61,7 +61,7 @@ final class AgentSessionResolver {
     }
 
     private func match(environment: [String: String], cwd: String?, claude: Bool, codex: Bool) -> AgentSession? {
-        if claude, let id = environment["CLAUDE_CODE_SESSION_ID"], !id.isEmpty {
+        if claude, let id = environment["CLAUDE_CODE_SESSION_ID"], Shell.isSafeSessionID(id) {
             return claudeSession(id: id)
         }
         // A server started by Claude Code shouldn't be claimed by a Codex session in the same folder.
@@ -69,10 +69,13 @@ final class AgentSessionResolver {
         refreshCodexIndexIfNeeded()
         // Walk up from the server's directory, but never match a session that was
         // started in the home folder or above; that would claim every server.
-        var directory = cwd
-        while directory.count > home.path.count {
+        let homePath = (home.path as NSString).standardizingPath
+        var directory = (cwd as NSString).standardizingPath
+        while directory != homePath, directory != "/", !directory.isEmpty {
             if let session = codexIndex[directory] { return session }
-            directory = (directory as NSString).deletingLastPathComponent
+            let parent = (directory as NSString).deletingLastPathComponent
+            if parent == directory { break }
+            directory = parent
         }
         return nil
     }
@@ -111,22 +114,23 @@ final class AgentSessionResolver {
         return busyClaudeSessions.contains(id)
     }
 
-    static func busyClaudeSessions(in folder: URL, isAlive: (pid_t) -> Bool = { kill($0, 0) == 0 }) -> Set<String> {
+    static func busyClaudeSessions(in folder: URL, isAlive: (pid_t) -> Bool = { $0 > 0 && kill($0, 0) == 0 }) -> Set<String> {
         guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         var busy: Set<String> = []
         for file in files where file.pathExtension == "json" {
             guard let data = try? Data(contentsOf: file),
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   object["status"] as? String == "busy",
-                  let id = object["sessionId"] as? String,
+                  let id = object["sessionId"] as? String, Shell.isSafeSessionID(id),
                   // A session that crashed mid-turn leaves its file behind.
-                  let pid = (object["pid"] as? NSNumber)?.int32Value, isAlive(pid) else { continue }
+                  let pid = (object["pid"] as? NSNumber)?.int32Value, pid > 0, isAlive(pid) else { continue }
             busy.insert(id)
         }
         return busy
     }
 
     private func findClaudeTranscript(id: String) -> URL? {
+        guard Shell.isSafeSessionID(id) else { return nil }
         let projects = home.appendingPathComponent(".claude/projects")
         guard let folders = try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil) else { return nil }
         for folder in folders {
@@ -137,13 +141,14 @@ final class AgentSessionResolver {
     }
 
     private static func lastTitle(in text: String) -> String? {
-        var title: String?
-        for line in text.split(separator: "\n") where line.contains("\"type\":\"custom-title\"") || line.contains("\"type\":\"ai-title\"") {
+        var customTitle: String?
+        var aiTitle: String?
+        for line in text.split(separator: "\n") where line.contains("custom-title") || line.contains("ai-title") {
             guard let object = json(line) else { continue }
-            if let custom = object["customTitle"] as? String, !custom.isEmpty { return custom }
-            if let ai = object["aiTitle"] as? String, !ai.isEmpty { title = ai }
+            if let custom = object["customTitle"] as? String, !custom.isEmpty { customTitle = custom }
+            if let ai = object["aiTitle"] as? String, !ai.isEmpty { aiTitle = ai }
         }
-        return title
+        return customTitle ?? aiTitle
     }
 
     private static func firstPrompt(in text: String) -> String? {

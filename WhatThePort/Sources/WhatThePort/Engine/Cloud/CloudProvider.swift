@@ -28,7 +28,8 @@ enum CloudProviderKind: String, CaseIterable, Codable, Identifiable {
             guard let key = credentials.boatKey, !key.isEmpty else { throw CloudError.missingCredentials(self) }
             return BoatProvider(apiKey: key)
         case .vercel:
-            // The Vercel CLI, when it's installed and signed in, needs no setup here.
+            // Prefer explicit token+project when provided if the CLI isn't installed,
+            // or the Vercel CLI when available.
             if let cli = VercelCLI.find() { return VercelCLIProvider(cli: cli) }
             guard let token = credentials.vercelToken, !token.isEmpty,
                   let project = credentials.vercelProject, !project.isEmpty else { throw CloudError.missingCredentials(self) }
@@ -72,15 +73,16 @@ struct CloudCommandResult {
 
 /// What every provider can do. Commands run in bash on Linux as an ordinary
 /// user that can `sudo` without a password.
-protocol CloudProvider {
+protocol CloudProvider: Sendable {
     var kind: CloudProviderKind { get }
 
     /// Checks the key works without creating anything.
     func verify() async throws
 
-    /// Resumes `existing` if it's still there, otherwise creates a new machine
-    /// labelled with `name`. Returns once commands can run.
-    func wake(existing: CloudMachine?, name: String) async throws -> CloudMachine
+    /// Resumes `existing` if it's still there. When `allowCreate` is true, creates
+    /// a new machine labelled with `name` if none exists; when false (e.g. during
+    /// return), fails rather than spinning up a blank machine.
+    func wake(existing: CloudMachine?, name: String, allowCreate: Bool) async throws -> CloudMachine
 
     /// Runs a bash script and waits for it, up to `timeout` seconds.
     func run(_ script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult
@@ -94,32 +96,51 @@ protocol CloudProvider {
     /// Unpacks a gzipped tarball into `directory`, creating it.
     func upload(archive: Data, into directory: String, on machine: CloudMachine) async throws
 
-    /// Reads one file, of any size.
+    /// Reads one file, bounded by `CloudHTTP.maxDownloadBytes`.
     func download(_ path: String, from machine: CloudMachine) async throws -> Data
 
     /// Stops the machine, keeping its disk, so billing stops.
     func stop(_ machine: CloudMachine) async throws
 }
 
+extension CloudProvider {
+    func wake(existing: CloudMachine?, name: String) async throws -> CloudMachine {
+        try await wake(existing: existing, name: name, allowCreate: true)
+    }
+}
+
 enum CloudError: LocalizedError {
     case missingCredentials(CloudProviderKind)
+    case missingClaudeToken
     case http(status: Int, message: String)
     case unexpectedResponse(String)
+    case transient(String)
     case timedOut(String)
     case commandFailed(String)
     case notGitRepository(String)
     case tooLarge(Int)
     case gitFailed(String)
 
+    /// Errors that can resolve on retry (e.g. Wi-Fi reconnecting after wake).
+    var isTransient: Bool {
+        switch self {
+        case .transient, .timedOut: return true
+        case .http(let status, _): return status == 408 || status == 429 || (500...599).contains(status)
+        default: return false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .missingCredentials(let kind):
             return kind == .vercel ? L10n.text("Install the Vercel CLI and run vercel login, or add a token in Settings → Cloud.")
                                    : L10n.format("Add your %@ key in Settings → Cloud.", kind.name)
+        case .missingClaudeToken:
+            return L10n.text("Add a Claude Code token in Settings → Cloud.")
         case .http(let status, let message): return status == 401 || status == 403
             ? L10n.text("The cloud provider didn't accept the key.")
             : "HTTP \(status): \(message)"
-        case .unexpectedResponse(let detail): return detail
+        case .unexpectedResponse(let detail), .transient(let detail): return detail
         case .timedOut(let step): return L10n.format("Timed out: %@", step)
         case .commandFailed(let output): return output
         case .notGitRepository(let path): return L10n.format("%@ isn't a Git repository.", path)
@@ -130,18 +151,33 @@ enum CloudError: LocalizedError {
 }
 
 /// Small JSON-over-HTTPS client shared by the providers.
-struct CloudHTTP {
+struct CloudHTTP: Sendable {
+    static let maxDownloadBytes = 250 * 1024 * 1024
+
     let base: URL
     let headers: [String: String]
     var session: URLSession = .shared
 
+    static func encodeSegment(_ value: String) throws -> String {
+        guard !value.isEmpty, value != ".", value != "..",
+              let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) else {
+            throw CloudError.unexpectedResponse("Invalid cloud identifier: \(value)")
+        }
+        return encoded
+    }
+
     func request(_ method: String, _ path: String, query: [String: String] = [:], json: Any? = nil,
                  body: Data? = nil, contentType: String? = nil, extraHeaders: [String: String] = [:],
-                 timeout: TimeInterval = 60) async throws -> Data {
-        var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+                 timeout: TimeInterval = 60, maxBytes: Int? = nil) async throws -> Data {
+        guard var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
+            throw CloudError.unexpectedResponse("Invalid URL path: \(path)")
+        }
         let items = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         if !items.isEmpty { components.queryItems = items }
-        var request = URLRequest(url: components.url!, timeoutInterval: timeout)
+        guard let url = components.url else {
+            throw CloudError.unexpectedResponse("Invalid URL components: \(path)")
+        }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         for (name, value) in headers.merging(extraHeaders, uniquingKeysWith: { $1 }) { request.setValue(value, forHTTPHeaderField: name) }
         if let json {
@@ -156,6 +192,9 @@ struct CloudHTTP {
         guard (200..<300).contains(status) else {
             throw CloudError.http(status: status, message: Self.errorMessage(in: data))
         }
+        if let maxBytes, data.count > maxBytes {
+            throw CloudError.tooLarge(data.count / 1_048_576)
+        }
         return data
     }
 
@@ -168,8 +207,12 @@ struct CloudHTTP {
         return object
     }
 
-    /// Plain PUT or GET to a presigned URL, with no auth headers.
-    static func transfer(_ method: String, url: URL, body: Data? = nil, timeout: TimeInterval = 600) async throws -> Data {
+    /// Plain PUT or GET to a presigned HTTPS URL, with no auth headers.
+    static func transfer(_ method: String, url: URL, body: Data? = nil, timeout: TimeInterval = 600,
+                         maxBytes: Int = maxDownloadBytes) async throws -> Data {
+        guard url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty else {
+            throw CloudError.unexpectedResponse("Refusing non-HTTPS transfer URL")
+        }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         let (data, response): (Data, URLResponse)
@@ -180,6 +223,9 @@ struct CloudHTTP {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw CloudError.http(status: status, message: errorMessage(in: data)) }
+        if body == nil, data.count > maxBytes {
+            throw CloudError.tooLarge(data.count / 1_048_576)
+        }
         return data
     }
 

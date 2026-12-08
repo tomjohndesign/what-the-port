@@ -148,12 +148,14 @@ export function useDemo(section: number) {
 
 export type Demo = ReturnType<typeof useDemo>
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
 // Keeps the popover's height animating between views, the way a macOS popover resizes.
 function Frame({ children, viewKey }: { children: ReactNode; viewKey: string }) {
   const innerRef = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState<number>()
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const inner = innerRef.current
     if (!inner) return
     const measure = () => setHeight(inner.offsetHeight)
@@ -974,7 +976,7 @@ function DetailView({ demo, server, l }: { demo: Demo; server: Server; l: Locali
             <div>
               <div className={styles.processList}>
                 {server.processes.map((p, index) => (
-                  <div key={p.command} className={styles.processRow}>
+                  <div key={p.pid} className={styles.processRow}>
                     <span className={`${styles.mono} ${styles.ellipsis} ${styles.t1}`}>
                       {index ? '└ ' : ''}
                       {p.command}

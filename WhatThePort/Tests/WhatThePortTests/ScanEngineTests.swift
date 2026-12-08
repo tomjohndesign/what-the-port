@@ -167,10 +167,11 @@ struct ScanEngineTests {
         func listener(port: Int) throws -> Process {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
-            process.arguments = ["-l", String(port)]
+            process.arguments = ["-l", "127.0.0.1", String(port)]
             process.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory())
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
             try process.run()
             return process
         }
@@ -721,5 +722,41 @@ struct ScanEngineTests {
         #expect(!ScanEngine.isAllowed("python3.14", allowlist: ["node"]))
         #expect(!ScanEngine.isAllowed("python3.helper", allowlist: ["python3"]))
         #expect(!ScanEngine.isAllowed("python3.", allowlist: ["python3"]))
+    }
+
+    @Test func sleepTimeDoesNotCountAsIdleAndActiveLongRunningServersAreNotAutoStopped() {
+        let f = Fixture()
+        f.process(10, name: "node")
+        f.listen(10, port: 3000)
+        _ = f.engine.scan(f.config, sockets: f.sockets, processes: f.processes, now: f.epoch, uptime: 100)
+        // Wake 5 hours later: wall clock advanced 18,000s, awake uptime only 2s.
+        let wake = f.epoch.addingTimeInterval(18_000)
+        let afterWake = f.engine.scan(f.config, sockets: f.sockets, processes: f.processes, now: wake, uptime: 102)
+        #expect(afterWake.count == 1)
+        #expect(wake.timeIntervalSince(afterWake[0].lastActive) < 10, "Sleep gap must not mark server idle")
+
+        // A 4-day-old server with active connections is not flagged as long-running.
+        var active = afterWake[0]
+        active.startedAt = Date().addingTimeInterval(-4 * 86_400)
+        active.lastActive = Date()
+        active.connections = 1
+        #expect(ServerMonitor.cleanUpReason(for: active, mode: .automatic, idleThreshold: 4 * 3600, longRunningThreshold: 3 * 86_400, deletedWorktree: true) == nil)
+        // Once idle for >10m with zero connections and low CPU, it qualifies.
+        active.connections = 0
+        active.lastActive = Date().addingTimeInterval(-20 * 60)
+        #expect(ServerMonitor.cleanUpReason(for: active, mode: .automatic, idleThreshold: 4 * 3600, longRunningThreshold: 3 * 86_400, deletedWorktree: true) != nil)
+    }
+
+    @Test func descendantDatabaseProtectsParentServerAndDockerProxyStaysHidden() {
+        let f = Fixture()
+        f.process(10, name: "node")
+        f.process(11, parent: 10, name: "postgres")
+        f.listen(10, port: 3000)
+        f.process(20, name: "docker-proxy")
+        f.listen(20, port: 5432)
+        f.config.showContainers = false
+        let rows = f.scan()
+        #expect(rows.map(\.port) == [3000], "docker-proxy must stay hidden when showContainers is false")
+        #expect(rows[0].isProtected, "A server supervising a protected database child must be protected")
     }
 }

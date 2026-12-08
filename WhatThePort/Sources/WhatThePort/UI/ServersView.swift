@@ -236,7 +236,7 @@ struct ServersView: View {
                     switch mode {
                     case .cleanUp:
                         Usage.record(.cleanUp)
-                        for server in selectedServers { monitor.stop(server) }
+                        monitor.stop(selectedServers)
                     case .pause:
                         Usage.record(.pause)
                         monitor.pause(selectedServers)

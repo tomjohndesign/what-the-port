@@ -58,9 +58,13 @@ enum TerminalCommand {
     Press ? in wtp for keys. Settings are shared with the WhatThePort menu bar app.
     """
 
+    private static var sharedDefaults: UserDefaults {
+        if Bundle.main.bundleIdentifier == appIdentifier { return .standard }
+        return UserDefaults(suiteName: appIdentifier) ?? .standard
+    }
+
     static var appLanguage: InterfaceLanguage {
-        let defaults = UserDefaults(suiteName: appIdentifier)!
-        return defaults.string(forKey: Preferences.language).flatMap(InterfaceLanguage.init(rawValue:)) ?? .system
+        sharedDefaults.string(forKey: Preferences.language).flatMap(InterfaceLanguage.init(rawValue:)) ?? .system
     }
 
     private static func configureLanguage(_ arguments: [String]) -> Never {
@@ -70,7 +74,7 @@ enum TerminalCommand {
             exit(64)
         }
         if let value = arguments.first {
-            UserDefaults(suiteName: appIdentifier)?.set(value, forKey: Preferences.language)
+            sharedDefaults.set(value, forKey: Preferences.language)
         }
         print("App language: \(appLanguage.rawValue) (\(appLanguage.label))")
         exit(0)
@@ -115,12 +119,12 @@ enum TerminalCommand {
         let rows: [[String]] = servers.map { server in
             [
                 ":\(server.port)",
-                server.project.name,
-                server.project.branch ?? "",
+                Shell.sanitizeTerminalText(server.project.name),
+                Shell.sanitizeTerminalText(server.project.branch ?? ""),
                 Format.bytesString(server.memory),
                 Format.percent(server.cpu),
                 server.uptime.map(Format.shortDuration) ?? "",
-                server.agent.map { agent in [agent.kind.rawValue, agent.title].compactMap { $0 }.joined(separator: " · ") } ?? "",
+                Shell.sanitizeTerminalText(server.agent.map { agent in [agent.kind.rawValue, agent.title].compactMap { $0 }.joined(separator: " · ") } ?? ""),
             ]
         }
         let rightAligned: Set<Int> = [3, 4, 5]

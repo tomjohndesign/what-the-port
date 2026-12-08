@@ -84,7 +84,7 @@ enum CloudSetup {
     /// never sits in a file, a command line or a chat.
     @MainActor
     static func run(_ action: CloudSetupStep.Action) {
-        let app = shellQuote(Bundle.main.executablePath ?? "/Applications/WhatThePort.app/Contents/MacOS/WhatThePort")
+        let app = Shell.quote(Bundle.main.executablePath ?? "/Applications/WhatThePort.app/Contents/MacOS/WhatThePort")
         let body: String
         switch action {
         case .installVercel:
@@ -112,11 +112,12 @@ enum CloudSetup {
             echo "Approve the sign-in in your browser. There's nothing to copy or paste."
             echo
             log=$(mktemp -t whattheport-token) && chmod 600 "$log"
+            trap 'rm -f "$log"' EXIT INT TERM HUP
             columns=$(stty size </dev/tty 2>/dev/null | awk '{print $2}')
             stty cols 1000 </dev/tty 2>/dev/null
             script -q "$log" claude setup-token
             [ -n "$columns" ] && stty cols "$columns" </dev/tty 2>/dev/null
-            token=$(grep -ao 'sk-ant-oat[0-9A-Za-z_-]*' "$log" | tail -1)
+            token=$(tr -d '\\r\\n' < "$log" | grep -ao 'sk-ant-oat[0-9A-Za-z_-]*' | tail -1)
             rm -f "$log"
             echo
             if [ -n "$token" ] && printf %s "$token" | \(app) --save-claude-token; then
@@ -129,12 +130,14 @@ enum CloudSetup {
         }
         let script = """
         #!/bin/zsh -l
+        /bin/rm -f -- "$0"
         # Interactive shells read .zshrc, where many people add npm's or claude's folder to PATH.
         [ -f ~/.zshrc ] && source ~/.zshrc >/dev/null 2>&1
         clear
         \(body)
         """
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("whattheport-cloud-setup.command")
+        let unique = String(UUID().uuidString.prefix(8))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("whattheport-cloud-setup-\(unique).command")
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
@@ -147,17 +150,14 @@ enum CloudSetup {
     /// `WhatThePort --save-claude-token`: reads a token from standard input
     /// and saves it where the app looks, then exits. Used by the Get token script.
     static func saveClaudeTokenFromStandardInput() -> Never {
-        let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        let data = (try? FileHandle.standardInput.read(upToCount: 4096)) ?? Data()
+        let input = String(decoding: data, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard isClaudeToken(input), CloudKeychain.save(input, for: .claude) else { exit(1) }
         exit(0)
     }
 
     static func isClaudeToken(_ value: String) -> Bool {
-        value.hasPrefix("sk-ant-") && value.count > 20 && !value.contains(where: \.isWhitespace)
-    }
-
-    private static func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        value.hasPrefix("sk-ant-") && value.count > 20 && value.count <= 2048 && !value.contains(where: \.isWhitespace)
     }
 }
