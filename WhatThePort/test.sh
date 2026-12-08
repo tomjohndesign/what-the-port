@@ -14,4 +14,4 @@ if [[ -d "${CLT_FRAMEWORKS}/Testing.framework" ]]; then
     )
 fi
 
-exec swift test --jobs 4 "${EXTRA_FLAGS[@]}" "$@"
+exec swift test --jobs 4 ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} "$@"

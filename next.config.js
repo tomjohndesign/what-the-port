@@ -20,26 +20,49 @@ try {
   appVersion = plist.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/)?.[1] ?? ''
 } catch {}
 
-const csp = [
+const isDev = process.env.NODE_ENV !== 'production'
+const isPreview = process.env.VERCEL_ENV === 'preview'
+
+const scriptSrc = ["'self'", "'unsafe-inline'", 'https://va.vercel-scripts.com']
+if (isDev) scriptSrc.push("'unsafe-eval'")
+if (isPreview) scriptSrc.push('https://vercel.live')
+
+const styleSrc = ["'self'", "'unsafe-inline'"]
+if (isPreview) styleSrc.push('https://vercel.live')
+
+const fontSrc = ["'self'", 'data:']
+if (isPreview) fontSrc.push('https://vercel.live', 'https://assets.vercel.com')
+
+const connectSrc = [
+  "'self'",
+  'https://api.github.com',
+  'https://vitals.vercel-insights.com',
+  'https://va.vercel-scripts.com',
+]
+if (isDev) connectSrc.push('ws:', 'wss:')
+if (isPreview) connectSrc.push('https://vercel.live', 'wss://ws-us3.pusher.com', 'https://sockjs-us3.pusher.com')
+
+const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com",
-  "style-src 'self' 'unsafe-inline'",
+  `script-src ${scriptSrc.join(' ')}`,
+  `style-src ${styleSrc.join(' ')}`,
   "img-src 'self' data: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' https://api.github.com https://vitals.vercel-insights.com https://va.vercel-scripts.com",
+  `font-src ${fontSrc.join(' ')}`,
+  `connect-src ${connectSrc.join(' ')}`,
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-].join('; ')
+]
+if (isPreview) cspDirectives.push("frame-src 'self' https://vercel.live")
 
 const securityHeaders = [
-  { key: 'Content-Security-Policy', value: csp },
+  { key: 'Content-Security-Policy', value: cspDirectives.join('; ') },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()' },
-  { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+  ...(isDev ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' }]),
 ]
 
 /** @type {import('next').NextConfig} */

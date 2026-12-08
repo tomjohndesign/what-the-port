@@ -55,7 +55,7 @@ jobs:
         run: |
           args=()
           if [ "$RELEASE_APP" = true ]; then args=(--release-app); fi
-          node scripts/plan-release.mjs "$GITHUB_EVENT_NAME" "${args[@]}"
+          node scripts/plan-release.mjs "$GITHUB_EVENT_NAME" ${args[@]+"${args[@]}"}
 
   build-app:
     needs: plan
@@ -159,7 +159,7 @@ jobs:
             trimmed="${trimmed%\"}"
             if [ -n "$trimmed" ]; then existing_keychains+=("$trimmed"); fi
           done < <(security list-keychains -d user)
-          security list-keychains -d user -s "$keychain" "${existing_keychains[@]}"
+          security list-keychains -d user -s "$keychain" ${existing_keychains[@]+"${existing_keychains[@]}"}
 
           identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
           if [ -z "$identity" ]; then
@@ -333,6 +333,7 @@ jobs:
         run: |
           npm ci
           npm run test:resources
+          npx next typegen
           npx tsc --noEmit
           npm install --global vercel@59.6.2
 

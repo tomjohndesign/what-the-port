@@ -30,6 +30,7 @@ final class LidMonitor {
     private var angleTimer: Timer?
     private var lastAngle: Int?
     private var wakeObserver: NSObjectProtocol?
+    private var screenWakeObserver: NSObjectProtocol?
 
     nonisolated static let defaultClosingAngle = 45
     /// The range Settings offers. Below 20° the Mac may already be asleep;
@@ -56,8 +57,15 @@ final class LidMonitor {
         registerForSleep()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                // Ignore dark wakes / Bluetooth bumps while the lid is still shut.
-                guard !Self.isLidClosed else { return }
+                // Ignore dark wakes / Bluetooth bumps while the lid is shut and no external screen is awake.
+                guard !Self.isLidClosed || Self.hasAwakeExternalDisplay else { return }
+                self?.onOpened?()
+            }
+        }
+        // Dark wakes (Power Nap) never wake screens, while real wakes — including waking a
+        // clamshell MacBook docked to an external display — do.
+        screenWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.onOpened?()
             }
         }
@@ -74,6 +82,7 @@ final class LidMonitor {
     deinit {
         angleTimer?.invalidate()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        if let screenWakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(screenWakeObserver) }
         if notifier != 0 { IODeregisterForSystemPower(&notifier) }
         if let notifyPort {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(notifyPort).takeUnretainedValue(), .commonModes)
@@ -89,6 +98,8 @@ final class LidMonitor {
         lastAngle = nil
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
+        if let screenWakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(screenWakeObserver) }
+        screenWakeObserver = nil
         if notifier != 0 {
             IODeregisterForSystemPower(&notifier)
             notifier = 0
@@ -136,7 +147,7 @@ final class LidMonitor {
         case Self.canSystemSleep:
             IOAllowPowerChange(rootPort, token)
         case Self.systemWillSleep:
-            guard Self.isLidClosed, let onSleep else {
+            guard Self.isLidClosed, !Self.hasExternalDisplay, let onSleep else {
                 IOAllowPowerChange(rootPort, token)
                 return
             }
@@ -169,6 +180,14 @@ final class LidMonitor {
         NSScreen.screens.contains { screen in
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
             return CGDisplayIsBuiltin(number.uint32Value) == 0
+        }
+    }
+
+    static var hasAwakeExternalDisplay: Bool {
+        NSScreen.screens.contains { screen in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+            let displayID = number.uint32Value
+            return CGDisplayIsBuiltin(displayID) == 0 && CGDisplayIsAsleep(displayID) == 0
         }
     }
 }

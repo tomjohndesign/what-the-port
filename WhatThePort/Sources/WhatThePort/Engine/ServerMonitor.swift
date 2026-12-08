@@ -301,21 +301,25 @@ final class ServerMonitor: ObservableObject {
         }
     }
 
-    func restart(_ server: Server) {
+    func restart(_ server: Server, completion: ((Bool) -> Void)? = nil) {
         if let container = server.container {
             engine.containerMonitor.forgetStart(of: container)
-            DockerEngine.restart(container) { [weak self] _ in
+            DockerEngine.restart(container) { [weak self] ok in
                 self?.engine.containerMonitor.forgetStart(of: container)
                 self?.scan()
+                completion?(ok)
             }
         } else {
-            ProcessControl.restart(server) { [weak self] _ in self?.scan() }
+            ProcessControl.restart(server) { [weak self] ok in
+                self?.scan()
+                completion?(ok)
+            }
         }
     }
 
     /// Restart reruns the launch command, or for containers asks the runtime.
     func canRestart(_ server: Server) -> Bool {
-        server.container != nil || (server.launch != nil && server.cwdExists)
+        server.container != nil || (server.launch.flatMap(ProcessControl.launchSpec(for:)) != nil && server.cwdExists)
     }
 
     func pause(_ servers: [Server]) {

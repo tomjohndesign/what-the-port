@@ -35,7 +35,9 @@ jobs:
           node scripts/check-usage-features.mjs
 
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: |
+          npx next typegen
+          npx tsc --noEmit
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

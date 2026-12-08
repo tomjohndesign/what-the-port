@@ -93,7 +93,7 @@ function Brand({ dark = false }: { dark?: boolean }) {
   )
 }
 
-function DeskStage({ stars }: { stars: number | null }) {
+function DeskStage({ stars, enabled }: { stars: number | null; enabled: boolean }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HTMLDivElement>(null)
@@ -102,6 +102,7 @@ function DeskStage({ stars }: { stars: number | null }) {
   const [active, setActive] = useState(0)
 
   useEffect(() => {
+    if (!enabled) return
     const track = trackRef.current
     const stage = stageRef.current
     const scene = sceneRef.current
@@ -185,7 +186,7 @@ function DeskStage({ stars }: { stars: number | null }) {
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', layout)
     }
-  }, [])
+  }, [enabled])
 
   const navigate = useCallback((index: number, instant = false) => {
     const track = trackRef.current
@@ -266,17 +267,18 @@ function StandalonePopover({ section, zoom }: { section: number; zoom: number })
 
 // Below ~900px wide the laptop would be too small to read, so each section
 // stacks its copy above a working popover, set on that section's wallpaper.
-function StackedPage({ stars }: { stars: number | null }) {
+function StackedPage({ stars, enabled }: { stars: number | null; enabled: boolean }) {
   const cardRef = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(1)
 
   useEffect(() => {
+    if (!enabled) return
     const card = cardRef.current
     if (!card) return
     const observer = new ResizeObserver(([entry]) => setZoom(Math.min(1, (entry.contentRect.width - 32) / 400)))
     observer.observe(card)
     return () => observer.disconnect()
-  }, [])
+  }, [enabled])
 
   return (
     <div className={styles.stacked}>
@@ -379,16 +381,18 @@ function useLayoutMode(): 'ssr' | 'desk' | 'small' {
 export default function Landing() {
   const stars = useGitHubStars()
   const mode = useLayoutMode()
+  // Render both layouts on SSR so CSS shows the right one immediately on mobile
+  // and without JavaScript; once hydrated, unmount the inactive tree.
   return (
     <main className={styles.landing}>
       {mode !== 'small' && (
         <div className={styles.desk}>
-          <DeskStage stars={stars} />
+          <DeskStage stars={stars} enabled={mode === 'desk'} />
         </div>
       )}
-      {mode === 'small' && (
+      {mode !== 'desk' && (
         <div className={styles.small}>
-          <StackedPage stars={stars} />
+          <StackedPage stars={stars} enabled={mode === 'small'} />
         </div>
       )}
       <Footer mode={mode} />

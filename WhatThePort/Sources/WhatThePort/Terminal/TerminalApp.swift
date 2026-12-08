@@ -492,7 +492,13 @@ final class TerminalApp {
             show("Can’t restart :\(server.port): its command or folder is gone", isError: true)
             return
         }
-        monitor.restart(server)
+        let port = server.port
+        monitor.restart(server) { [weak self] ok in
+            if !ok {
+                self?.show("Couldn’t restart :\(port)", isError: true)
+                self?.setNeedsRender()
+            }
+        }
         if let agent = server.agent {
             show("Restarting :\(server.port) outside the \(agent.kind.rawValue) session")
         } else {

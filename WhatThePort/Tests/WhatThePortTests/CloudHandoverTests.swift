@@ -181,10 +181,13 @@ struct CloudHandoverTests {
         let run = bash(CloudScripts.run(handover: "rt", session: session, directory: project), home: home)
         #expect(run.status == 0)
         #expect(try String(contentsOf: home.appendingPathComponent(".whattheport/\(session).exit"), encoding: .utf8) == "0\n")
+        // Token file must be removed immediately once Claude launches, never left on disk during the run.
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".whattheport/token-rt-\(session)").path))
 
         let collect = bash(CloudScripts.collect(handover: "rt", project: project, sessions: [session]), home: home)
         #expect(collect.status == 0, "\(collect.output)")
         #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".whattheport/token-rt").path))
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".whattheport/token-rt-\(session)").path))
         // Remote transcript stays until cleanup runs after download+apply succeeds, so retries never lose turns.
         #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session).jsonl").path))
         let archive = try Data(contentsOf: URL(fileURLWithPath: CloudScripts.outArchive("rt")))
@@ -215,8 +218,9 @@ struct CloudHandoverTests {
         #expect(!setup.contains("\"$P/\(evilSubpath)\""))
 
         let run = CloudScripts.run(handover: "h1", session: "sess-1", directory: "/Users/me/repo")
-        #expect(run.contains("--max-turns \(CloudScripts.defaultMaxTurns)"))
+        #expect(!run.contains("--max-turns"))
         #expect(run.contains("--max-budget-usd \(CloudScripts.defaultMaxBudgetUSD)"))
+        #expect(run.contains("rm -f \"$TOKEN_FILE\""))
 
         // Reject malformed session IDs containing shell injection or path traversal.
         let badJSON = Data(#"{"pid":42,"sessionId":"../evil;id","cwd":"/tmp","status":"busy","entrypoint":"cli"}"#.utf8)
@@ -231,6 +235,7 @@ struct CloudHandoverTests {
             var stopCount = 0
             var cleanupRan = false
             var failStart = false
+            var failCleanup = false
             var failWakeOnce = false
 
             func verify() async throws {}
@@ -245,6 +250,7 @@ struct CloudHandoverTests {
             }
             func run(_ script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
                 if script.contains("token-") && script.contains("rm -rf") && !script.contains("git diff") {
+                    if lock.withLock({ failCleanup }) { throw CloudError.transient("offline during cleanup") }
                     lock.withLock { cleanupRan = true }
                     return CloudCommandResult(exitCode: 0, stdout: "", output: "")
                 }
@@ -278,12 +284,12 @@ struct CloudHandoverTests {
         try "{\"type\":\"user\"}\n".write(to: transcript, atomically: true, encoding: .utf8)
         let stateFile = dir.appendingPathComponent("state.json")
 
-        // 1) Start failure resumes paused local session, runs remote cleanup, and stops the VM.
+        // 1) Start failure reopens local session, queues remote cleanup when offline, and stops the VM.
         let fake = FakeProvider()
         fake.failStart = true
-        var pausedPids: [pid_t] = []
-        var resumedPids: [pid_t] = []
+        fake.failCleanup = true
         var terminatedPids: [pid_t] = []
+        var reopenedIDs: [String] = []
         let env = CloudEnvironment(
             stateURL: stateFile,
             isEnabled: { true },
@@ -291,12 +297,10 @@ struct CloudHandoverTests {
             makeProvider: { _ in fake },
             claudeToken: { "sk-ant-oat01-123456789012345678901234567890" },
             hasClaudeToken: { true },
-            candidates: { [LiveClaudeSession(pid: 999, sessionID: "s1", directory: repo.path, busy: true, harness: .conductor, name: "Work")] },
+            candidates: { [LiveClaudeSession(pid: 999, sessionID: "s1", directory: repo.path, busy: true, harness: .terminal, name: "Work")] },
             transcriptFor: { _, _ in transcript },
-            pauseLocal: { pausedPids += $0 },
-            resumeLocal: { resumedPids += $0 },
             terminateLocal: { terminatedPids += $0 },
-            reopen: { _, _, _ in },
+            reopen: { id, _, _ in reopenedIDs.append(id) },
             playCue: { _ in },
             recordUsage: {},
             announceHandover: { _, _ in },
@@ -308,12 +312,24 @@ struct CloudHandoverTests {
         let center = CloudHandoverCenter(environment: env, observeLid: false)
         center.handOver(reason: .manual)
         await center.waitForIdle()
-        #expect(pausedPids == [999])
-        #expect(resumedPids == [999], "Failed handover must resume paused Conductor session instead of killing it")
-        #expect(terminatedPids.isEmpty)
+        #expect(terminatedPids == [999])
+        #expect(reopenedIDs == ["s1"], "Failed handover must reopen terminated session")
+        #expect(center.pendingCleanups.count == 1, "Failed remote cleanup must be queued and persisted for retry")
         let snap1 = fake.snapshot()
-        #expect(snap1.cleanupRan, "Failed handover must delete remote token/staging")
+        #expect(!snap1.cleanupRan)
         #expect(snap1.stopCount == 1, "Failed handover must stop the idle VM")
+
+        // Relaunch drains queued cleanups once connectivity returns, without creating a new VM.
+        let fakeDrain = FakeProvider()
+        var envDrain = env
+        envDrain.makeProvider = { _ in fakeDrain }
+        let relaunched = CloudHandoverCenter(environment: envDrain, observeLid: false)
+        #expect(relaunched.pendingCleanups.count == 1)
+        await relaunched.drainPendingCleanups()
+        #expect(relaunched.pendingCleanups.isEmpty)
+        let snapDrain = fakeDrain.snapshot()
+        #expect(snapDrain.wakeCalls == [false], "Queued cleanup must never create a blank VM")
+        #expect(snapDrain.cleanupRan && snapDrain.stopCount == 1)
 
         // 2) Crash recovery from persisted `.returning` state + retry on transient wake error + allowCreate=false.
         let snapshot = try ProjectSnapshot.take(root: try ProjectSnapshot.root(of: repo.path), id: "crash1")

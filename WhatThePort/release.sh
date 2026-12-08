@@ -54,15 +54,21 @@ APP=".build/WhatThePort.app"
 
 notarize() {
     local SUBMISSION SUBMISSION_ID STATUS RC=0
-    SUBMISSION="$(xcrun notarytool submit "$1" "${NOTARY_AUTH[@]}" --wait --timeout 20m --output-format json 2>&1)" || RC=$?
+    # Keep stderr separate from stdout so any xcrun/notarytool warnings never corrupt JSON parsing.
+    SUBMISSION="$(xcrun notarytool submit "$1" "${NOTARY_AUTH[@]}" --wait --timeout 20m --output-format json)" || RC=$?
     echo "${SUBMISSION}"
-    read -r SUBMISSION_ID STATUS < <(python3 -c '
+    {
+        IFS= read -r STATUS || STATUS="Error"
+        IFS= read -r SUBMISSION_ID || SUBMISSION_ID=""
+    } < <(python3 -c '
 import json, sys
 try:
     s = json.load(sys.stdin)
-    print(s.get("id", ""), s.get("status", "Unknown"))
+    print(s.get("status", "Unknown"))
+    print(s.get("id", ""))
 except Exception:
-    print("", "Error")
+    print("Error")
+    print("")
 ' <<< "${SUBMISSION}")
     if [[ ${RC} -ne 0 || "${STATUS}" != "Accepted" ]]; then
         if [[ -n "${SUBMISSION_ID}" ]]; then

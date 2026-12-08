@@ -53,10 +53,14 @@ struct VercelSandboxProvider: CloudProvider {
                     "tags": ["app": "whattheport"],
                 ] as [String: Any], timeout: 180)
                 break
-            } catch CloudError.http(let status, _) where status == 400 {
-                // Hobby tier rejects timeouts over 45m with HTTP 400; retry with shorter cap.
-                lastError = CloudError.http(status: status, message: "timeout rejected")
-                continue
+            } catch let error as CloudError {
+                // Hobby tier rejects timeouts over 45m with HTTP 400, 402, or 403; retry with shorter cap
+                // while preserving Vercel's real error if the shorter cap also fails.
+                if case .http(let status, _) = error, status == 400 || status == 402 || status == 403 {
+                    lastError = error
+                    continue
+                }
+                throw error
             }
         }
         guard let created else {
@@ -90,6 +94,7 @@ struct VercelSandboxProvider: CloudProvider {
     func start(_ script: String, on machine: CloudMachine) async throws -> String {
         let session = try CloudHTTP.encodeSegment(try await currentSession(of: machine))
         var result: [String: Any]?
+        var lastError: Error?
         for timeout in Self.sessionTimeoutsMs {
             do {
                 result = try await http.object("POST", "v2/sandboxes/sessions/\(session)/cmd", query: scope, json: [
@@ -98,11 +103,18 @@ struct VercelSandboxProvider: CloudProvider {
                     "timeout": timeout,
                 ] as [String: Any])
                 break
-            } catch CloudError.http(let status, _) where status == 400 {
-                continue
+            } catch let error as CloudError {
+                if case .http(let status, _) = error, status == 400 || status == 402 || status == 403 {
+                    lastError = error
+                    continue
+                }
+                throw error
             }
         }
-        guard let command = result?["command"] as? [String: Any], let id = command["id"] as? String else {
+        guard let result else {
+            throw lastError ?? CloudError.unexpectedResponse("Vercel didn't start the command")
+        }
+        guard let command = result["command"] as? [String: Any], let id = command["id"] as? String else {
             throw CloudError.unexpectedResponse("Vercel didn't start the command")
         }
         return id

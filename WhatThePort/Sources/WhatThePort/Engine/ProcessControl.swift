@@ -62,17 +62,14 @@ enum ProcessControl {
         }
         stop(server) {
             DispatchQueue.global(qos: .utility).async {
-                // Give the kernel a moment to release the port.
+                // Give the kernel a moment to release the port, then attempt relaunch
+                // so a slow socket teardown doesn't silently leave the server dead.
                 var freed = isPortFree(server.port)
                 for _ in 0..<20 where !freed {
                     usleep(250_000)
                     freed = isPortFree(server.port)
                 }
-                guard freed else {
-                    DispatchQueue.main.async { completion?(false) }
-                    return
-                }
-                let launched = spawn(spec, environment: launch.environment, cwd: cwd, port: server.port)
+                let launched = spawn(spec, environment: launch.environment, cwd: cwd, port: server.port) != nil
                 DispatchQueue.main.async { completion?(launched) }
             }
         }
@@ -142,16 +139,22 @@ enum ProcessControl {
         return ([spec.executable] + spec.arguments).map(Shell.quote).joined(separator: " ")
     }
 
-    /// Spawns using `posix_spawn` with `POSIX_SPAWN_SETSIGDEF` and
-    /// `POSIX_SPAWN_CLOEXEC_DEFAULT` so restarted servers never inherit
-    /// `SIG_IGN` from `wtp` or stray file descriptors (like Docker sockets).
-    private static func spawn(_ spec: LaunchSpec, environment: [String: String], cwd: String, port: Int) -> Bool {
+    private static let reaperLock = NSLock()
+    nonisolated(unsafe) private static var reapers: [pid_t: DispatchSourceProcess] = [:]
+
+    /// Spawns using `posix_spawn` with `POSIX_SPAWN_SETSIGDEF`,
+    /// `POSIX_SPAWN_SETSIGMASK`, `POSIX_SPAWN_SETSID`, and
+    /// `POSIX_SPAWN_CLOEXEC_DEFAULT` so restarted servers start with an empty
+    /// signal mask, default signal dispositions, their own session/process group,
+    /// and no inherited file descriptors, and reaps them when they exit.
+    @discardableResult
+    static func spawn(_ spec: LaunchSpec, environment: [String: String], cwd: String, port: Int) -> pid_t? {
         let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/WhatThePort")
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
         let logPath = logs.appendingPathComponent("port-\(port).log").path
 
         var fileActions: posix_spawn_file_actions_t?
-        guard posix_spawn_file_actions_init(&fileActions) == 0 else { return false }
+        guard posix_spawn_file_actions_init(&fileActions) == 0 else { return nil }
         defer { posix_spawn_file_actions_destroy(&fileActions) }
 
         posix_spawn_file_actions_addchdir_np(&fileActions, cwd)
@@ -160,16 +163,18 @@ enum ProcessControl {
         posix_spawn_file_actions_adddup2(&fileActions, STDOUT_FILENO, STDERR_FILENO)
 
         var attr: posix_spawnattr_t?
-        guard posix_spawnattr_init(&attr) == 0 else { return false }
+        guard posix_spawnattr_init(&attr) == 0 else { return nil }
         defer { posix_spawnattr_destroy(&attr) }
 
         var defaultSignals = sigset_t()
-        sigemptyset(&defaultSignals)
-        for sig in [SIGTERM, SIGINT, SIGHUP, SIGWINCH, SIGPIPE] {
-            sigaddset(&defaultSignals, sig)
-        }
+        sigfillset(&defaultSignals)
         posix_spawnattr_setsigdefault(&attr, &defaultSignals)
-        let flags = Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT)
+
+        var emptyMask = sigset_t()
+        sigemptyset(&emptyMask)
+        posix_spawnattr_setsigmask(&attr, &emptyMask)
+
+        let flags = Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT)
         posix_spawnattr_setflags(&attr, flags)
 
         let env = environment.isEmpty ? ProcessInfo.processInfo.environment : environment
@@ -185,7 +190,34 @@ enum ProcessControl {
 
         var child: pid_t = 0
         let status = posix_spawn(&child, spec.executable, &fileActions, &attr, argvPointers, envPointers)
-        return status == 0 && child > 0
+        guard status == 0, child > 0 else { return nil }
+        reapWhenExited(child)
+        return child
+    }
+
+    private static func reapWhenExited(_ pid: pid_t) {
+        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global(qos: .utility))
+        let releaseSource = {
+            let removed: DispatchSourceProcess? = reaperLock.withLock { reapers.removeValue(forKey: pid) }
+            removed?.cancel()
+        }
+        source.setEventHandler {
+            var exitStatus: Int32 = 0
+            while true {
+                let reaped = waitpid(pid, &exitStatus, 0)
+                if reaped == pid || (reaped < 0 && errno != EINTR) { break }
+            }
+            releaseSource()
+        }
+        reaperLock.withLock { reapers[pid] = source }
+        source.resume()
+
+        // Close the race where the child exited before the dispatch source armed.
+        var exitStatus: Int32 = 0
+        let early = waitpid(pid, &exitStatus, WNOHANG)
+        if early == pid || (early < 0 && errno == ECHILD) {
+            releaseSource()
+        }
     }
 
     static func isSameProcess(_ pid: pid_t, startedAt: Date?) -> Bool {

@@ -10,9 +10,8 @@ enum CloudScripts {
     /// Everything a hand-over keeps in the cloud user's home.
     static let stateFolder = "$HOME/.whattheport"
 
-    /// Default safety caps for unattended cloud turns so a loop cannot burn
-    /// unbounded tokens or sandbox compute while the lid is closed.
-    static let defaultMaxTurns = 40
+    /// Default budget cap for unattended cloud runs so a loop cannot burn
+    /// unbounded tokens while the lid is closed.
     static let defaultMaxBudgetUSD = 10
 
     static func inbox(_ handover: String) -> String { "/tmp/whattheport-in-\(handover)" }
@@ -30,6 +29,7 @@ enum CloudScripts {
         var lines = [
             "set -euo pipefail",
             "IN=\(Shell.quote(inbox))",
+            "trap 'rm -rf \"$IN\"' EXIT",
             "P=\(Shell.quote(root))",
             // Install Claude Code before unpacking secrets onto disk if missing.
             "export PATH=\"$HOME/.local/bin:$PATH\"",
@@ -53,12 +53,13 @@ enum CloudScripts {
             "git -c user.name=WhatThePort -c user.email=whattheport@localhost commit -q --allow-empty --no-verify -m 'Hand-over from the Mac'",
             "git tag -f whattheport-base >/dev/null",
             "mkdir -p \(stateFolder) && chmod 700 \(stateFolder)",
-            "mv \"$IN/token\" \"\(stateFolder)/token-\"\(quotedHandover) && chmod 600 \"\(stateFolder)/token-\"\(quotedHandover)",
         ]
         for session in sessions where Shell.isSafeSessionID(session.id) {
             let quotedID = Shell.quote(session.id)
             let dirExpr = session.subpath.isEmpty ? "\"$P\"" : "\"$P/\"\(Shell.quote(session.subpath))"
             lines += [
+                // Each session gets its own token file so `run` can delete it immediately upon launch.
+                "cp \"$IN/token\" \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID) && chmod 600 \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID)",
                 // One copy per conversation, or resuming by id can't tell which to use.
                 "find \"$HOME/.claude/projects\" -name \(Shell.quote(session.id + ".jsonl")) -delete 2>/dev/null || true",
                 "F=$(printf %s \(dirExpr) | sed 's/[^A-Za-z0-9]/-/g')",
@@ -75,24 +76,25 @@ enum CloudScripts {
     }
 
     /// Continues one conversation headless. Runs in the background until
-    /// Claude finishes, hits its turn/budget guardrail, or the Mac calls it back.
+    /// Claude finishes, hits its budget guardrail, or the Mac calls it back.
     static func run(handover: String, session: String, directory: String,
-                    maxTurns: Int = defaultMaxTurns, maxBudgetUSD: Int = defaultMaxBudgetUSD) -> String {
+                    maxBudgetUSD: Int = defaultMaxBudgetUSD) -> String {
         let quotedHandover = Shell.quote(handover)
         let quotedSession = Shell.quote(session)
         return """
         export PATH="$HOME/.local/bin:$PATH"
         cd \(Shell.quote(directory))
         unset ANTHROPIC_API_KEY
-        TOKEN_FILE="\(stateFolder)/token-"\(quotedHandover)
+        TOKEN_FILE="\(stateFolder)/token-"\(quotedHandover)"-"\(quotedSession)
         export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE")"
+        rm -f "$TOKEN_FILE"
         export IS_SANDBOX=1 CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1
         # Started in the background without a terminal, Claude would inherit
         # Ctrl-C as ignored, and collect couldn't stop it gently.
         DEFAULT_INT=""
         env --default-signal=INT true 2>/dev/null && DEFAULT_INT="env --default-signal=INT"
         $DEFAULT_INT claude -p --resume \(quotedSession) \(Shell.quote(prompt)) \\
-          --max-turns \(max(maxTurns, 1)) --max-budget-usd \(max(maxBudgetUSD, 1)) \\
+          --max-budget-usd \(max(maxBudgetUSD, 1)) \\
           --output-format stream-json --verbose --dangerously-skip-permissions \\
           > "\(stateFolder)/"\(quotedSession)".log" 2>&1 &
         # Collect stops Claude by this id. Matching command lines would also
@@ -133,9 +135,9 @@ enum CloudScripts {
                 "rm -f \(pidFiles)",
             ]
         }
-        // Delete the token as soon as Claude is stopped, even if later steps fail.
+        // Delete any remaining token files as soon as Claude is stopped, even if later steps fail.
         lines += [
-            "rm -f \"\(stateFolder)/token-\"\(quotedHandover)",
+            "rm -f \"\(stateFolder)/token-\"\(quotedHandover) \"\(stateFolder)/token-\"\(quotedHandover)-*",
             "cd \(Shell.quote(project))",
             "git add -A",
             "git diff --cached --binary whattheport-base > \"$OUT/changes.patch\"",
@@ -160,7 +162,7 @@ enum CloudScripts {
         var lines = [
             "set -uo pipefail",
             "rm -rf \(Shell.quote(inbox(handover))) \(Shell.quote(outbox(handover))) \(Shell.quote(outArchive(handover)))",
-            "rm -f \"\(stateFolder)/token-\"\(quotedHandover)",
+            "rm -f \"\(stateFolder)/token-\"\(quotedHandover) \"\(stateFolder)/token-\"\(quotedHandover)-*",
         ]
         if !safeSessions.isEmpty {
             let pidFiles = safeSessions.map { "\"\(stateFolder)/\"\(Shell.quote($0 + ".pid"))" }.joined(separator: " ")

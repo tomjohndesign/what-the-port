@@ -134,4 +134,41 @@ struct ProcessControlTests {
         #expect(GitHubLookup.webURL(from: "file:///etc/passwd") == nil)
         #expect(GitHubLookup.webURL(from: "ssh://attacker") == nil)
     }
+
+    @Test func spawnedProcessHasUnblockedSignalsOwnSessionAndIsReaped() async throws {
+        // Spawn from a GCD worker thread (where macOS blocks all signals in pthread_sigmask),
+        // matching how ProcessControl.restart launches servers.
+        let pid: pid_t = try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let spec = ProcessControl.LaunchSpec(executable: "/usr/bin/python3", arguments: ["-c", "import time; time.sleep(30)"])
+                if let child = ProcessControl.spawn(spec, environment: ProcessInfo.processInfo.environment, cwd: "/tmp", port: 65432) {
+                    continuation.resume(returning: child)
+                } else {
+                    continuation.resume(throwing: POSIXError(.EAGAIN))
+                }
+            }
+        }
+        defer { kill(pid, SIGKILL) }
+
+        // Own session & process group (POSIX_SPAWN_SETSID).
+        #expect(getpgid(pid) == pid)
+        #expect(getpgid(pid) != getpgrp())
+
+        // Wait briefly for python3 to finish exec, then send SIGTERM.
+        // Without POSIX_SPAWN_SETSIGMASK, python3 inherits SIGTERM blocked and ignores this.
+        try await Task.sleep(nanoseconds: 150_000_000)
+        #expect(kill(pid, SIGTERM) == 0)
+
+        // Child must both exit on SIGTERM AND be reaped (kill(pid, 0) == -1 / ESRCH, not a zombie).
+        let deadline = Date().addingTimeInterval(3)
+        var reaped = false
+        while Date() < deadline {
+            if kill(pid, 0) != 0 && errno == ESRCH {
+                reaped = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        #expect(reaped, "Spawned child must terminate promptly on SIGTERM and be reaped without becoming a zombie")
+    }
 }

@@ -138,7 +138,7 @@ export function CloudScene({ active = false }: { active?: boolean }) {
       id="cloud"
       aria-label="Cloud hand-over"
       className={cloudStyles.cloudScene}
-      data-interactive={active}
+      data-cloud-scene=""
       data-animating={active}
     >
       <div className={cloudStyles.cloudDim} style={{ opacity: `calc(${v('dim')} * 0.84)` }} aria-hidden="true" />
@@ -192,12 +192,19 @@ export function CloudScene({ active = false }: { active?: boolean }) {
 /// Writes the phases onto the scene for the CSS above to read.
 export function applyCloudPhases(scene: HTMLElement, lid: HTMLElement | null, phases: CloudPhases) {
   for (const [name, value] of Object.entries(phases)) scene.style.setProperty(`--c-${name}`, value.toFixed(4))
+  // Only elevate and enable interaction on the Cloud scene once the lid has
+  // actually folded flat, so fast scrolling never jumps .cloudDim in front of
+  // a still-folding lid.
+  const closed = phases.closed >= 0.99
+  const cloudScene = scene.querySelector<HTMLElement>('[data-cloud-scene]')
+  if (cloudScene) cloudScene.dataset.interactive = closed ? 'true' : 'false'
   if (!lid) return
   if (phases.fold > 0) {
     // Folds forward on its hinge until it lies flat, then gives way to the closed lid drawn on the deck.
     lid.style.transform = `rotateX(${(-FOLDED * phases.fold).toFixed(2)}deg)`
     lid.style.transformStyle = 'preserve-3d'
     lid.style.pointerEvents = phases.fold > 0.5 ? 'none' : ''
+    lid.style.visibility = closed ? 'hidden' : ''
     // Faded on its parts rather than on the lid itself, since opacity on the lid
     // would flatten it and lose the edges' depth just as they come into view.
     lid.style.setProperty('--lid-fade', (1 - phases.closed).toFixed(3))
@@ -207,6 +214,7 @@ export function applyCloudPhases(scene: HTMLElement, lid: HTMLElement | null, ph
     lid.style.transform = ''
     lid.style.transformStyle = ''
     lid.style.pointerEvents = ''
+    lid.style.visibility = ''
     lid.style.removeProperty('--lid-fade')
     scene.style.perspective = ''
   }
