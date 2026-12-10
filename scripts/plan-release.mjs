@@ -2,7 +2,7 @@
 // to update. The site deploys on every merge and reuses the published app.
 // The deploy runs this first to decide what to do, and writes to $GITHUB_OUTPUT:
 //   release  true to build and publish a new app version
-//   deploy   true to deploy the site (a daily run with no app changes does nothing)
+//   deploy   true to deploy the site (a daily run with no app changes, or after a release that day, does nothing)
 //   version, build, commit  the published app the site reuses when release is false
 // Usage: node scripts/plan-release.mjs <push|schedule|workflow_dispatch> [--release-app]
 // Needs full git history.
@@ -90,6 +90,14 @@ async function published() {
   return validateRelease({ version, build, commit }, '/updates/appcast.xml')
 }
 
+// The schedule has a retry, so a release earlier the same day (UTC) is enough.
+// The signed feed's date is when the live app was built.
+async function releasedToday() {
+  const { text } = await fetchText('/updates/appcast.xml')
+  const date = new Date(text.match(/<pubDate>([^<]+)<\/pubDate>/)?.[1] ?? NaN)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10)
+}
+
 const current = flag === '--release-app' ? null : await published()
 const appChanged = () =>
   !succeeds('merge-base', '--is-ancestor', current.commit, 'HEAD') ||
@@ -101,8 +109,13 @@ if (flag === '--release-app') {
 } else if (!current) {
   ;[release, deploy, reason] = [true, true, 'no app is published yet']
 } else if (event === 'schedule') {
-  release = deploy = appChanged()
-  reason = release ? `the app changed since ${current.version}` : `the app hasn't changed since ${current.version}`
+  const changed = appChanged()
+  release = deploy = changed && !(await releasedToday())
+  reason = release
+    ? `the app changed since ${current.version}`
+    : changed
+      ? `${current.version} was already released today`
+      : `the app hasn't changed since ${current.version}`
 } else {
   ;[release, deploy, reason] = [false, true, `the site reuses ${current.version}; the app releases daily`]
 }

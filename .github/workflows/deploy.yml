@@ -6,9 +6,12 @@ name: Deploy site and release app
 on:
   push:
     branches: [main]
-  # 10:00 UTC, early morning in California. GitHub can start scheduled runs late.
+  # Late night in California, when GitHub's Mac runners are quietest, and off the
+  # hour, when its scheduler is busiest. Runs can still start hours late. The
+  # second is a retry: it does nothing if the app was already released that day.
   schedule:
-    - cron: '0 10 * * *'
+    - cron: '23 5 * * *'
+    - cron: '23 8 * * *'
   workflow_dispatch:
     inputs:
       release_app:
@@ -60,191 +63,45 @@ jobs:
   build-app:
     needs: plan
     if: needs.plan.outputs.release == 'true'
-    # Build with the macOS 26 SDK. SwiftUI keeps older behavior, like popovers
-    # that don't resize to fit, in apps built with older SDKs.
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
+    uses: ./.github/workflows/build-app.yml
+    with:
+      runner: macos-26
+      allow_adhoc: ${{ inputs.allow_adhoc || false }}
+    secrets:
+      DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+      DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+      NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+      NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+      NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
-      - name: Run Swift and updater script tests
-        run: |
-          python3 WhatThePort/scripts/test-configure-updates.py
-          ./WhatThePort/test.sh
-
-      # Install hash-pinned dmgbuild before any signing keys touch the runner.
-      - name: Prepare hash-pinned DMG builder
-        run: ./WhatThePort/make-dmg.sh --prepare-only
-
-      # This commit gets its own version, recorded in dist/release.json.
-      - name: Set the release version
-        run: node scripts/set-release-version.mjs
-
-      # Release signing is required by default. Ad-hoc releases require explicit opt-in.
-      - name: Choose signing mode
-        id: mode
-        env:
-          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
-          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
-          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
-          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
-          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
-          ALLOW_ADHOC: ${{ inputs.allow_adhoc }}
-        run: |
-          missing=()
-          for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY NOTARY_API_KEY_ID \
-                      NOTARY_API_ISSUER_ID SPARKLE_PRIVATE_KEY SPARKLE_PUBLIC_KEY; do
-            if [ -z "${!name}" ]; then missing+=("$name"); fi
-          done
-          if [ ${#missing[@]} -eq 0 ]; then
-            echo "mode=release" >> "$GITHUB_OUTPUT"
-          elif [ ${#missing[@]} -eq 7 ] && [ "$ALLOW_ADHOC" = true ]; then
-            echo "::warning::Explicitly opted into ad-hoc signed release without updates."
-            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Release signing is missing: ${missing[*]}. Refusing to publish an unsigned production build."
-            exit 1
-          fi
-
-      - name: Build the ad-hoc signed Mac app
-        if: steps.mode.outputs.mode == 'adhoc'
-        run: |
-          ./WhatThePort/build-app.sh
-          codesign --verify --deep --strict WhatThePort/.build/WhatThePort.app
-          ./WhatThePort/make-dmg.sh
-          mkdir -p dist
-          cp WhatThePort/.build/WhatThePort.dmg dist/WhatThePort.dmg
-
-      - name: Install signing credentials
-        if: steps.mode.outputs.mode == 'release'
-        env:
-          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
-          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
-          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: |
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          keychain_password="$(openssl rand -base64 24)"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-
-          (umask 077
-           printf '%s' "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
-           printf '%s\n' "$NOTARY_API_KEY" > "$RUNNER_TEMP/notary-key.p8"
-           printf '%s\n' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle-key")
-
-          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -f pkcs12 \
-            -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
-          rm -f "$RUNNER_TEMP/developer-id.p12"
-
-          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
-          expected_ca_sha="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
-          actual_ca_sha="$(shasum -a 256 "$RUNNER_TEMP/DeveloperIDG2CA.cer" | awk '{ print $1 }')"
-          if [ "$actual_ca_sha" != "$expected_ca_sha" ]; then
-            echo "::error::DeveloperIDG2CA.cer SHA-256 mismatch: $actual_ca_sha"
-            exit 1
-          fi
-          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
-
-          existing_keychains=()
-          while IFS= read -r line; do
-            trimmed="${line#"${line%%[![:space:]]*}"}"
-            trimmed="${trimmed#\"}"
-            trimmed="${trimmed%\"}"
-            if [ -n "$trimmed" ]; then existing_keychains+=("$trimmed"); fi
-          done < <(security list-keychains -d user)
-          security list-keychains -d user -s "$keychain" ${existing_keychains[@]+"${existing_keychains[@]}"}
-
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
-          if [ -z "$identity" ]; then
-            echo "::error::DEVELOPER_ID_P12 does not contain a Developer ID Application certificate and private key."
-            exit 1
-          fi
-          echo "CODE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
-
-      - name: Build, notarize and sign the update
-        if: steps.mode.outputs.mode == 'release'
-        env:
-          SPARKLE_FEED_URL: https://whattheport.dev/updates/appcast.xml
-          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
-          SPARKLE_PRIVATE_KEY_FILE: ${{ runner.temp }}/sparkle-key
-          NOTARY_API_KEY_PATH: ${{ runner.temp }}/notary-key.p8
-          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
-          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
-        run: |
-          version="$(plutil -extract CFBundleShortVersionString raw WhatThePort/Info.plist)"
-          build="$(plutil -extract CFBundleVersion raw WhatThePort/Info.plist)"
-          ./WhatThePort/release.sh "$version" "$build"
-          mkdir -p dist
-          cp WhatThePort/.build/WhatThePort.dmg dist/WhatThePort.dmg
-          ditto WhatThePort/.build/updates dist/updates
-
-      - name: Remove signing credentials
-        if: always() && steps.mode.outputs.mode == 'release'
-        run: |
-          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
-          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/DeveloperIDG2CA.cer" \
-                "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/sparkle-key"
-
-      - name: Record artifact digests
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const crypto = require("node:crypto");
-            const sha = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
-            const meta = JSON.parse(fs.readFileSync("dist/release.json", "utf8"));
-            meta.dmgSha256 = sha("dist/WhatThePort.dmg");
-            const feed = "dist/updates/appcast.xml";
-            if (fs.existsSync(feed)) {
-              const xml = fs.readFileSync(feed, "utf8");
-              const url = xml.match(/<enclosure[^>]*\surl="([^"]+)"/)?.[1] ?? "";
-              const name = url.split("/").pop();
-              if (name && fs.existsSync(`dist/updates/${name}`)) {
-                meta.archive = name;
-                meta.archiveSha256 = sha(`dist/updates/${name}`);
-              }
-            }
-            fs.writeFileSync("dist/release.json", `${JSON.stringify(meta, null, 2)}\n`);
-          '
-
-      - name: Verify the download
-        env:
-          SIGN_MODE: ${{ steps.mode.outputs.mode }}
-        run: |
-          hdiutil verify dist/WhatThePort.dmg
-          if [ "$SIGN_MODE" = release ]; then
-            xcrun stapler validate dist/WhatThePort.dmg
-            spctl --assess --type open --context context:primary-signature --verbose=2 dist/WhatThePort.dmg
-          fi
-          mount="$(mktemp -d)"
-          trap 'hdiutil detach "$mount" -quiet || true; rmdir "$mount" 2>/dev/null || true' EXIT
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" dist/WhatThePort.dmg
-          codesign --verify --deep --strict "$mount/WhatThePort.app"
-          if [ "$SIGN_MODE" = release ]; then
-            xcrun stapler validate "$mount/WhatThePort.app"
-            spctl --assess --type execute --verbose=2 "$mount/WhatThePort.app"
-          fi
-          test "$(readlink "$mount/Applications")" = /Applications
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: mac-app
-          path: dist/
-          if-no-files-found: error
-          retention-days: 14
+  # GitHub gives up on a job that waits 15 minutes for a runner, and its Apple
+  # Silicon pool is often that busy. Intel runners are a separate pool, and build
+  # the same Apple Silicon app. Skipped if the first build started and then failed.
+  build-app-intel:
+    needs: [plan, build-app]
+    if: >-
+      !cancelled() && needs.plan.outputs.release == 'true' &&
+      needs.build-app.result != 'success' && needs.build-app.outputs.started != 'true'
+    uses: ./.github/workflows/build-app.yml
+    with:
+      runner: macos-26-intel
+      allow_adhoc: ${{ inputs.allow_adhoc || false }}
+    secrets:
+      DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+      DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+      NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+      NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+      NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
   deploy:
-    needs: [plan, build-app]
+    needs: [plan, build-app, build-app-intel]
     # Runs after a new app is built, or without one when the site reuses the published app.
     if: >-
       !cancelled() && needs.plan.outputs.deploy == 'true' &&
-      (needs.build-app.result == 'success' || needs.build-app.result == 'skipped')
+      (needs.plan.outputs.release != 'true' || needs.build-app.result == 'success' ||
+      needs.build-app-intel.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
