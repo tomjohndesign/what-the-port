@@ -21,8 +21,15 @@ export REQUIRE_UPDATES="${1:-}"
 
 # Validate before building, including partial configuration in local builds.
 python3 scripts/configure-updates.py Info.plist .build/configured-Info.plist
-swift build -c release
-BIN_DIR="$(swift build -c release --show-bin-path)"
+# The app is Apple Silicon only. Name it, because releases can build on Intel runners.
+ARCH="arm64"
+swift build -c release --arch "${ARCH}"
+BIN_DIR="$(swift build -c release --arch "${ARCH}" --show-bin-path)"
+BUILT_ARCHS="$(lipo -archs "${BIN_DIR}/${APP_NAME}")"
+if [[ "${BUILT_ARCHS}" != "${ARCH}" ]]; then
+    echo "Expected an ${ARCH} app, but built ${BUILT_ARCHS}." >&2
+    exit 1
+fi
 FRAMEWORK="${BIN_DIR}/Sparkle.framework"
 if [[ ! -d "${FRAMEWORK}" ]]; then
     echo "Sparkle.framework is missing from ${BIN_DIR}" >&2

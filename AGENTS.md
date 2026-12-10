@@ -4,7 +4,7 @@ Never commit `public/WhatThePort.dmg`, `public/updates/` or `public/release.json
 
 # The app releases once a day
 
-Each merge to `main` deploys the website straight away, but reuses the published app. A daily run at 10:00 UTC releases a new app version only if `WhatThePort/` (other than its tests and docs) changed since the last release, so a day's merges reach installed copies as one update. Until then, the marketing demo can show app changes a day before the download has them. To release sooner, run the deploy workflow with **Release a new app version now**. `scripts/set-release-version.mjs` sets the numbers during the release, so don't bump `CFBundleVersion` by hand. Change `CFBundleShortVersionString` in `WhatThePort/Info.plist` only to start a new major or minor version. See `WhatThePort/UPDATES.md`.
+Each merge to `main` deploys the website straight away, but reuses the published app. A daily run at 05:23 UTC, with a retry at 08:23, releases a new app version only if `WhatThePort/` (other than its tests and docs) changed since the last release, so a day's merges reach installed copies as one update. Until then, the marketing demo can show app changes a day before the download has them. To release sooner, run the deploy workflow with **Release a new app version now**. `scripts/set-release-version.mjs` sets the numbers during the release, so don't bump `CFBundleVersion` by hand. Change `CFBundleShortVersionString` in `WhatThePort/Info.plist` only to start a new major or minor version. See `WhatThePort/UPDATES.md`.
 
 # Keep the marketing demo in sync with the product
 
