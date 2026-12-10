@@ -6,10 +6,15 @@
 // writes dist/release.json, which the site publishes as /release.json so later
 // deploys know which app is live and which commit it came from. Needs full git history.
 //
+// The update feed only lists the newest release, so each one also names the last
+// urgent build, and copies older than that keep treating what they find as
+// urgent. This writes that build to $GITHUB_OUTPUT as urgent_build for release.sh:
+// the new build with `--urgent`, otherwise the one in the published feed, if any.
+//
 // `node scripts/set-release-version.mjs --published public/release.json` sets the
 // version to an app that's already published, for deploys that reuse it.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const SITE = 'https://whattheport.dev'
 const PLIST = 'WhatThePort/Info.plist'
@@ -91,6 +96,13 @@ if (releaseResp.status !== 404) {
 
 if (build <= published) fail(`this commit would be build ${build}, but build ${published} is already published.`)
 
+const markers = [...feedResp.text.matchAll(/<sparkle:criticalUpdate\b([^>]*)>/g)].map((m) => {
+  const marker = m[1].match(/\ssparkle:version="(\d+)"/)?.[1]
+  if (!marker) fail("the published feed's urgent marker doesn't name a build, so it can't be carried forward.")
+  return Number(marker)
+})
+const urgentBuild = flag === '--urgent' ? build : markers.length > 0 ? Math.max(...markers) : ''
+
 const [major, minor] = plist.match(key('CFBundleShortVersionString'))?.[2].split('.') ?? []
 if (!major || !minor) fail(`${PLIST} needs a CFBundleShortVersionString like 2.6.`)
 const version = `${major}.${minor}.${build}`
@@ -98,4 +110,8 @@ const version = `${major}.${minor}.${build}`
 write(version, build)
 mkdirSync('dist', { recursive: true })
 writeFileSync('dist/release.json', `${JSON.stringify({ version, build: String(build), commit }, null, 2)}\n`)
-console.log(`set-release-version: ${version} (build ${build}), up from build ${published}.`)
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `urgent_build=${urgentBuild}\n`)
+console.log(
+  `set-release-version: ${version} (build ${build}), up from build ${published}. ` +
+    (urgentBuild ? `Urgent for copies older than build ${urgentBuild}.` : 'Not urgent for any copy.'),
+)

@@ -9,6 +9,10 @@ on:
         description: A macOS 26 runner. SwiftUI keeps older behavior, like popovers that don't resize to fit, in apps built with older SDKs.
         type: string
         required: true
+      urgent:
+        description: Mark the release urgent, so copies install it within minutes
+        type: boolean
+        default: false
       allow_adhoc:
         type: boolean
         default: false
@@ -60,7 +64,13 @@ jobs:
 
       # This commit gets its own version, recorded in dist/release.json.
       - name: Set the release version
-        run: node scripts/set-release-version.mjs
+        id: version
+        env:
+          URGENT: ${{ inputs.urgent }}
+        run: |
+          args=()
+          if [ "$URGENT" = true ]; then args=(--urgent); fi
+          node scripts/set-release-version.mjs ${args[@]+"${args[@]}"}
 
       # Release signing is required by default. Ad-hoc releases require explicit opt-in.
       - name: Choose signing mode
@@ -74,6 +84,7 @@ jobs:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
           ALLOW_ADHOC: ${{ inputs.allow_adhoc }}
+          URGENT: ${{ inputs.urgent }}
         run: |
           missing=()
           for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY NOTARY_API_KEY_ID \
@@ -83,6 +94,10 @@ jobs:
           if [ ${#missing[@]} -eq 0 ]; then
             echo "mode=release" >> "$GITHUB_OUTPUT"
           elif [ ${#missing[@]} -eq 7 ] && [ "$ALLOW_ADHOC" = true ]; then
+            if [ "$URGENT" = true ]; then
+              echo "::error::An ad-hoc release has no update feed, so it can't be urgent."
+              exit 1
+            fi
             echo "::warning::Explicitly opted into ad-hoc signed release without updates."
             echo "mode=adhoc" >> "$GITHUB_OUTPUT"
           else
@@ -163,10 +178,11 @@ jobs:
           NOTARY_API_KEY_PATH: ${{ runner.temp }}/notary-key.p8
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+          URGENT_BUILD: ${{ steps.version.outputs.urgent_build }}
         run: |
           version="$(plutil -extract CFBundleShortVersionString raw WhatThePort/Info.plist)"
           build="$(plutil -extract CFBundleVersion raw WhatThePort/Info.plist)"
-          ./WhatThePort/release.sh "$version" "$build"
+          ./WhatThePort/release.sh "$version" "$build" "$URGENT_BUILD"
           mkdir -p dist
           cp WhatThePort/.build/WhatThePort.dmg dist/WhatThePort.dmg
           ditto WhatThePort/.build/updates dist/updates

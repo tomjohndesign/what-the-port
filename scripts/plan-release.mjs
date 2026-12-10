@@ -3,8 +3,10 @@
 // The deploy runs this first to decide what to do, and writes to $GITHUB_OUTPUT:
 //   release  true to build and publish a new app version
 //   deploy   true to deploy the site (a daily run with no app changes, or after a release that day, does nothing)
+//   urgent   true to mark that version urgent, so copies install it within minutes
 //   version, build, commit  the published app the site reuses when release is false
-// Usage: node scripts/plan-release.mjs <push|schedule|workflow_dispatch> [--release-app]
+// Usage: node scripts/plan-release.mjs <push|schedule|workflow_dispatch> [--release-app] [--urgent]
+// --urgent releases straight away too, and only works on a run started by hand.
 // Needs full git history.
 import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
@@ -17,11 +19,14 @@ const VERSION_RE = /^\d+\.\d+(?:\.\d+)*$/
 const BUILD_RE = /^\d+$/
 const SHA_RE = /^[0-9a-f]{40}$/
 
-const [event, flag] = process.argv.slice(2)
+const [event, ...flags] = process.argv.slice(2)
+const urgent = flags.includes('--urgent')
+const requested = urgent || flags.includes('--release-app')
 const fail = (message) => {
   console.error(`plan-release: ${message}`)
   process.exit(1)
 }
+if (urgent && event !== 'workflow_dispatch') fail('only a run started by hand can release an urgent update.')
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const succeeds = (...args) => {
   try {
@@ -98,14 +103,14 @@ async function releasedToday() {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10)
 }
 
-const current = flag === '--release-app' ? null : await published()
+const current = requested ? null : await published()
 const appChanged = () =>
   !succeeds('merge-base', '--is-ancestor', current.commit, 'HEAD') ||
   !succeeds('diff', '--quiet', current.commit, 'HEAD', '--', ...APP_PATHS)
 
 let release, deploy, reason
-if (flag === '--release-app') {
-  ;[release, deploy, reason] = [true, true, 'a release was requested']
+if (requested) {
+  ;[release, deploy, reason] = [true, true, `${urgent ? 'an urgent' : 'a'} release was requested`]
 } else if (!current) {
   ;[release, deploy, reason] = [true, true, 'no app is published yet']
 } else if (event === 'schedule') {
@@ -120,7 +125,7 @@ if (flag === '--release-app') {
   ;[release, deploy, reason] = [false, true, `the site reuses ${current.version}; the app releases daily`]
 }
 
-const outputs = { release, deploy, ...(release ? {} : current) }
+const outputs = { release, deploy, urgent, ...(release ? {} : current) }
 if (process.env.GITHUB_OUTPUT) {
   const lines = Object.entries(outputs).map(([k, v]) => {
     const str = String(v)

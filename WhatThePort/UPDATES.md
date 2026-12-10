@@ -1,6 +1,6 @@
 # Automatic updates
 
-WhatThePort uses [Sparkle 2](https://sparkle-project.org/documentation/) to check for signed updates daily and download them in the background. Sparkle alone would install a downloaded update only when the app quits, which a menu bar app rarely does, so [`AppUpdater`](Sources/WhatThePort/Engine/AppUpdater.swift) takes over once the update is ready (Sparkle's `willInstallUpdateOnQuit` delegate). If nobody is at the Mac, it installs and relaunches straight away. Otherwise it posts a notification with **Restart now** and installs by itself once the Mac has had no input for 10 minutes with none of the app's windows open, or as soon as the screen locks. Relaunching doesn't touch running servers: they're separate processes, and paused ones are read back from their process state. Quitting still installs the update too. Sparkle may ask to restart for an update that needs attention, and with automatic installation turned off it shows its usual update window instead. Users can turn either automatic checks or installation off, or check manually, in **Settings → About → Updates**. Preferences survive app restarts. Update windows temporarily add a Dock icon so they remain discoverable for this menu bar app.
+WhatThePort uses [Sparkle 2](https://sparkle-project.org/documentation/) to check for signed updates every 4 hours (`SUScheduledCheckInterval` in `Info.plist`) and download them in the background. Sparkle alone would install a downloaded update only when the app quits, which a menu bar app rarely does, so [`AppUpdater`](Sources/WhatThePort/Engine/AppUpdater.swift) takes over once the update is ready (Sparkle's `willInstallUpdateOnQuit` delegate). If nobody is at the Mac, it installs and relaunches straight away. Otherwise it posts a notification with **Restart now** and installs by itself once the Mac has had no input for 10 minutes with none of the app's windows open, or as soon as the screen locks. No update installs by itself during a Cloud hand-over, which includes work that's still in the cloud, because relaunching brings it back. **Restart now** waits only for work that's on the move. If someone turns off automatic checks or installation while an update waits, it installs only from the notification or when the app quits. Relaunching doesn't touch running servers: they're separate processes, and paused ones are read back from their process state. Quitting still installs the update too. After installing one, the relaunched app checks once more for anything published while it waited. [Urgent releases](#urgent-releases) skip most of the wait. Sparkle may ask to restart for an update that needs attention, and with automatic installation turned off it shows its usual update window instead. Users can turn either automatic checks or installation off, or check manually, in **Settings → About → Updates**. Preferences survive app restarts. Update windows temporarily add a Dock icon so they remain discoverable for this menu bar app.
 
 Both the feed and update archives are Ed25519 signed. The application validates archives before extraction. The private key never belongs in the app or the website.
 
@@ -29,6 +29,8 @@ Use a new, increasing build number every time (the previous bundled release was 
 ```bash
 ./release.sh 2.4.1 8
 ```
+
+To mark the release urgent, add its own build number as a third argument: `./release.sh 2.4.1 8 8`. Later releases carry the marker forward from the feed in `.build/updates`. If you don't keep that folder, pass the last urgent build yourself: `./release.sh 2.4.2 9 8`.
 
 The script embeds the public configuration, builds the app, signs its bundled framework and helpers, optionally notarizes and staples it, packages it as a disk image (notarized the same way), verifies that the Keychain signing key matches the embedded public key, and creates:
 
@@ -61,6 +63,22 @@ Installed copies have to restart to update, so merges are batched into one relea
 For each release, [`scripts/set-release-version.mjs`](../scripts/set-release-version.mjs) sets the build number to the number of commits on `main`, and the version to the major and minor from `Info.plist` plus that build, like 2.6.44. Nothing is committed back. To start a new major or minor version, change `CFBundleShortVersionString` in `Info.plist`; don't edit `CFBundleVersion`, which only applies to local builds. Build numbers skip the merges that weren't released. If `main` is ever rewritten to fewer commits, or a release is requested with no new commits, the release stops rather than publishing a build that installed copies would ignore. Each release publishes a feed containing only the current build.
 
 GitHub cancels a job that waits 15 minutes for a runner, and its Apple Silicon runners are often that busy. The app build ([`build-app.yml`](../.github/workflows/build-app.yml)) runs on `macos-26` first, and on `macos-26-intel`, a separate pool, if no runner picks it up. [`build-app.sh`](build-app.sh) always builds for Apple Silicon, so both make the same app. A build that starts and then fails isn't repeated on Intel.
+
+### Urgent releases
+
+For a fix people shouldn't wait for, such as a security hole, run **Actions → Deploy site and release app → Run workflow** on `main` with **Release now and mark it urgent** checked. It releases straight away, with or without **Release a new app version now**. It's off by default, and pushes and the daily run can't set it. A release needs a commit that isn't published yet, so a version that's already out can't be marked urgent afterwards. If other merges are deploying, GitHub may replace a pending run with a newer one, so check that the run started.
+
+A copy that finds an urgent release downloads it, then installs it and relaunches:
+
+- straight away if none of the app's windows is open, even if someone is using the Mac;
+- otherwise after a minute without input, once the window closes or the screen locks, or after 5 minutes at most. A notification says so and offers **Restart now**;
+- never during a Cloud hand-over. It installs once the work is home, and a window that's open by then still gets the short wait.
+
+Copies check every 4 hours, so most awake Macs have the fix within about 4 hours of publishing. People who turned off automatic checks or installation keep those choices: Sparkle's update window calls the update important, and they decide when to install it. Copies from before urgent releases existed install them on the ordinary timing.
+
+The marker is Sparkle's `<sparkle:criticalUpdate sparkle:version="70">`, which makes a release urgent for copies older than build 70. The feed only lists the newest release, so `set-release-version.mjs` reads the marker from the published feed and every later release repeats it: a copy that missed build 70 still treats build 71 as urgent, and a copy on build 70 doesn't. `release.sh` passes it to `generate_appcast` before the feed is signed, then checks that it's there. Never add it to a published feed, which would break the signature.
+
+Sparkle doesn't check again while an update waits to install, so an ordinary update could hide a newer urgent one for as long as the Mac is in use. `AppUpdater` reads the signed feed itself in that case, every 4 hours. If it finds an urgent release, it installs the waiting update on the urgent timing, and the relaunched app checks again after 30 seconds and finds the urgent one.
 
 ### One-time setup once the Apple Developer membership is active
 
@@ -103,7 +121,8 @@ vercel metrics vercel.request.count -p whattheport --prod -s 30d -g 1d \
 
 ```bash
 python3 scripts/test-configure-updates.py
+node --test ../scripts/test-release-scripts.mjs
 codesign --verify --deep --strict .build/WhatThePort.app
 ```
 
-Before publishing broadly, use a separate test feed and test app copies with increasing build numbers. Install the older copy in a writable folder outside the build directory, publish the newer archive and signed feed, and choose **Check for Updates…**. Confirm version detection, installation and relaunch, then confirm a second check reports up to date. Test an unavailable feed and tampered archive too: neither should replace the installed app. Confirm disabling automatic checks persists after relaunch. Production end-to-end verification requires a hosted feed and the release signing key.
+Before publishing broadly, use a separate test feed and test app copies with increasing build numbers. Install the older copy in a writable folder outside the build directory, publish the newer archive and signed feed, and choose **Check for Updates…**. Confirm version detection, installation and relaunch, then confirm a second check reports up to date. Test an unavailable feed and tampered archive too: neither should replace the installed app. Confirm disabling automatic checks persists after relaunch. Give the test copies their own bundle identifier, so they don't share the installed app's settings. Production end-to-end verification requires a hosted feed and the release signing key.

@@ -18,6 +18,10 @@ on:
         description: Release a new app version now, instead of waiting for the daily release
         type: boolean
         default: false
+      urgent_release:
+        description: Release now and mark it urgent, so copies install it within minutes of finding it. For security fixes
+        type: boolean
+        default: false
       allow_adhoc:
         description: Allow an unsigned ad-hoc release if signing secrets are not configured
         type: boolean
@@ -39,6 +43,7 @@ jobs:
     outputs:
       release: ${{ steps.plan.outputs.release }}
       deploy: ${{ steps.plan.outputs.deploy }}
+      urgent: ${{ steps.plan.outputs.urgent }}
       version: ${{ steps.plan.outputs.version }}
       build: ${{ steps.plan.outputs.build }}
       commit: ${{ steps.plan.outputs.commit }}
@@ -55,9 +60,11 @@ jobs:
         id: plan
         env:
           RELEASE_APP: ${{ inputs.release_app }}
+          URGENT_RELEASE: ${{ inputs.urgent_release }}
         run: |
           args=()
-          if [ "$RELEASE_APP" = true ]; then args=(--release-app); fi
+          if [ "$RELEASE_APP" = true ]; then args+=(--release-app); fi
+          if [ "$URGENT_RELEASE" = true ]; then args+=(--urgent); fi
           node scripts/plan-release.mjs "$GITHUB_EVENT_NAME" ${args[@]+"${args[@]}"}
 
   build-app:
@@ -66,6 +73,7 @@ jobs:
     uses: ./.github/workflows/build-app.yml
     with:
       runner: macos-26
+      urgent: ${{ needs.plan.outputs.urgent == 'true' }}
       allow_adhoc: ${{ inputs.allow_adhoc || false }}
     secrets:
       DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
@@ -86,6 +94,7 @@ jobs:
     uses: ./.github/workflows/build-app.yml
     with:
       runner: macos-26-intel
+      urgent: ${{ needs.plan.outputs.urgent == 'true' }}
       allow_adhoc: ${{ inputs.allow_adhoc || false }}
     secrets:
       DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}

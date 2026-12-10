@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "לא פעיל %@ · ללא חיבורים";
 "Image" = "אימג׳";
 "Installed" = "מותקן";
-"Installs when your Mac is idle, or straight away from the notification." = "מותקן כשה-Mac לא בשימוש, או מיד דרך ההתראה.";
+"Installs when your Mac is idle, or straight away from the notification. Urgent fixes install within minutes." = "מותקן כשה-Mac לא בשימוש, או מיד דרך ההתראה. תיקונים דחופים מותקנים תוך דקות.";
 "Install…" = "התקנה…";
 "Integrations" = "שילובים";
 "It" = "הוא";
@@ -275,6 +275,7 @@
 "The command couldn’t be installed." = "לא ניתן להתקין את הפקודה.";
 "The dots settle into the colon in your menu bar. Press ⌥⌘P any time to open it." = "הנקודות מתייצבות לנקודתיים בשורת התפריטים. לחצו על ⁦⌥⌘P⁩ בכל עת לפתיחה.";
 "The updater couldn’t start: %@" = "לא ניתן להפעיל את המעדכן: %@";
+"This is an important update. Restart now, or it installs by itself soon." = "זהו עדכון חשוב. הפעילו מחדש עכשיו, או שהוא יותקן מעצמו בקרוב.";
 "Time" = "זמן";
 "Tip jar" = "טיפ";
 "Type wtp in any terminal to browse, open and stop your servers, with the same details and Clean up. Optional." = "הקלידו wtp בכל מסוף לעיון, לפתיחה ולעצירה של שרתים, עם אותם פרטים ואפשרות ניקוי. אופציונלי.";

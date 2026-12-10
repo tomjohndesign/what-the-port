@@ -31,6 +31,7 @@ jobs:
         run: |
           npm run test:resources
           python3 WhatThePort/scripts/test-configure-updates.py
+          node --test scripts/test-release-scripts.mjs
           node scripts/app-strings.mjs --check
           node scripts/check-usage-features.mjs
 

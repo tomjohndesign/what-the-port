@@ -57,7 +57,7 @@ The prebuilt download is for **Apple Silicon Macs running macOS 14 or later**. T
 - **Automatic clean up (optional)** - Off, Ask or Automatic; fast-growing servers are never stopped automatically
 - **Cloud hand-over (optional)** - Close the lid and Claude Code sessions working in a terminal or in Conductor move to a cloud computer in your own Vercel Sandbox or boat account, keep working while the Mac sleeps, and come back when you open it. Terminal sessions reopen in a new window; Conductor sessions continue when you next message the chat, though Conductor's chat doesn't show the cloud's turns. Changes land as uncommitted changes, or on a `wtp/cloud-…` branch if you edited the project meanwhile
 - **Previews and pull requests (optional)** - A Vercel preview button and the branch's pull request, via the GitHub CLI you're already signed in to
-- **Automatic updates** - Signed updates download in the background. A notification offers to restart and install one straight away; otherwise it installs when your Mac is next idle or locked, or when you quit. Controls and manual checks are in Settings → About
+- **Automatic updates** - Signed updates download in the background. A notification offers to restart and install one straight away; otherwise it installs when your Mac is next idle or locked, or when you quit. Urgent fixes install within minutes of being found. Controls and manual checks are in Settings → About
 - **Global shortcut** - ⌥⌘P opens the popover
 - **Terminal UI** - `wtp` shows the same servers, details and Clean up in your terminal
 - **Light and dark mode** - Follows your Mac’s appearance, with matching port numbers and colon colors
@@ -127,7 +127,7 @@ Container runtimes publish container ports from their own helper process. When a
 
 There's no account and no analytics SDK. Everything the app shows comes from your Mac and stays there. It only goes online to:
 
-- **Check for updates** - Sparkle fetches the update feed from whattheport.dev about once a day.
+- **Check for updates** - The app fetches the update feed from whattheport.dev every 4 hours, and once more after it updates itself. You can turn it off in **Settings → About → Updates**.
 - **Share anonymous usage** - Once a day, the app requests `whattheport.dev/usage/<feature>` for each feature you used, such as `/usage/stop` or `/usage/clean-up`, plus `/usage/active` to say it ran. That's the whole report: no body, cookies or identifier, and nothing about your servers, projects, files or Mac. The app's user agent is just `WhatThePort/<version>`. The site only counts these requests. Like any web request, the host (Vercel) sees the connection's IP address in its standard logs; the counts don't use it. Onboarding asks before anything is sent, and you can turn it off in **Settings → General → Privacy**. See [`Usage.swift`](WhatThePort/Sources/WhatThePort/Engine/Usage.swift) for the full list.
 - **Look up previews and pull requests (off by default)** - Uses the GitHub CLI you're already signed in to.
 - **Cloud hand-over (off by default)** - When you turn it on and close the lid, the project of each Claude Code session working in a terminal or in Conductor (its tracked and untracked files, never ignored ones such as `.env` or `node_modules`), the session's conversation and your Claude Code token go to a cloud computer in **your own** Vercel or boat account, using the Vercel CLI you're signed in to or the key you entered. WhatThePort has no server in between. The token is deleted from the cloud computer when the work comes back, and the computer is stopped. Keys and the token are kept in your Keychain. See [`CloudHandover.swift`](WhatThePort/Sources/WhatThePort/Engine/Cloud/CloudHandover.swift).
@@ -161,7 +161,9 @@ over from production. Installed copies have to restart to update, so the app
 releases at most once a day: a daily run at 05:23 UTC, with a retry at 08:23, releases a
 new version only if the app's code changed since the last release
 ([`scripts/plan-release.mjs`](scripts/plan-release.mjs)). To release one
-straight away, run the workflow with **Release a new app version now** checked.
+straight away, run the workflow with **Release a new app version now** checked. For a
+security fix, check **Release now and mark it urgent** instead: copies that find it
+install it within minutes ([Urgent releases](WhatThePort/UPDATES.md#urgent-releases)).
 
 A release builds the Apple Silicon Mac app on macOS, verifies its signature, and packages it as
 `WhatThePort.dmg` ([`build-app.yml`](.github/workflows/build-app.yml), [`make-dmg.sh`](WhatThePort/make-dmg.sh)): the app beside an
@@ -206,7 +208,8 @@ use **Actions → Deploy site and release app → Run workflow** with `main`
 selected. Production runs are serialized; GitHub may replace a pending run with
 a newer one when several merges arrive during an active deployment. If that
 replaces both the daily release and its retry, the app waits for the next day's,
-unless you release it by hand.
+unless you release it by hand. A pending release started by hand can be replaced
+the same way, so check that it ran.
 
 App releases are signed with Developer ID, notarized, and published with a signed
 Sparkle feed under `/updates/`. If any signing secret is missing, the release stops.
