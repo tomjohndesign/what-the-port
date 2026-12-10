@@ -208,9 +208,9 @@ a newer one when several merges arrive during an active deployment. If that
 replaces both the daily release and its retry, the app waits for the next day's,
 unless you release it by hand.
 
-Until its signing secrets are configured, the workflow uses ad-hoc signing and
-builds without an update feed. Once they are, it signs with Developer ID,
-notarizes the app, and publishes a signed Sparkle feed under `/updates/`. See
+App releases are signed with Developer ID, notarized, and published with a signed
+Sparkle feed under `/updates/`. If any signing secret is missing, the release stops.
+See
 [Release from GitHub Actions](WhatThePort/UPDATES.md#release-from-github-actions).
 
 ## About
