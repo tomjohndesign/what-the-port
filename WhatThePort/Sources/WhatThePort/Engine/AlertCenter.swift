@@ -260,8 +260,9 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// An update has downloaded. Restarting installs it; otherwise the app
-    /// installs it by itself when the Mac is next idle (AppUpdater).
-    func announceUpdate(version: String) {
+    /// installs it by itself when the Mac is next idle, or within minutes if
+    /// it's urgent (AppUpdater).
+    func announceUpdate(version: String, urgent: Bool = false) {
         guard isAvailable else { return }
         Task {
             let center = UNUserNotificationCenter.current()
@@ -269,7 +270,9 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
             guard status == .authorized || status == .provisional else { return }
             let content = UNMutableNotificationContent()
             content.title = L10n.format("WhatThePort %@ is ready", version)
-            content.body = L10n.text("Restart to update now, or it updates by itself the next time your Mac is idle.")
+            content.body = urgent
+                ? L10n.text("This is an important update. Restart now, or it installs by itself soon.")
+                : L10n.text("Restart to update now, or it updates by itself the next time your Mac is idle.")
             content.categoryIdentifier = Action.updateCategory
             content.userInfo = ["announcement": "update"]
             try? await center.add(UNNotificationRequest(identifier: "announcement-update", content: content, trigger: nil))

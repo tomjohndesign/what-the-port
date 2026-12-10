@@ -3,8 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if [[ $# -ne 2 || -z "${1:-}" || -z "${2:-}" ]]; then
-    echo "Usage: $0 <version> <build-number>" >&2
+if [[ $# -lt 2 || $# -gt 3 || -z "${1:-}" || -z "${2:-}" ]]; then
+    echo "Usage: $0 <version> <build-number> [last-urgent-build]" >&2
+    exit 1
+fi
+# Copies older than this build install the release within minutes. It's this
+# build for an urgent release, and the last urgent one for an ordinary release.
+URGENT_BUILD="${3:-}"
+if [[ -n "${URGENT_BUILD}" ]] && ! { [[ "${URGENT_BUILD}" =~ ^[0-9]+$ && "$2" =~ ^[0-9]+$ ]] && (( 10#${URGENT_BUILD} <= 10#$2 )); }; then
+    echo "The last urgent build (${URGENT_BUILD}) must be a build number no higher than $2." >&2
     exit 1
 fi
 if [[ -z "${CI:-}" && -f update-config.env ]]; then
@@ -47,6 +54,10 @@ ARCHIVE="${UPDATES}/WhatThePort-${WTP_BUILD}.zip"
 if [[ -e "${ARCHIVE}" ]]; then
     echo "${ARCHIVE} already exists. Use a new, increasing build number for each release." >&2
     exit 1
+fi
+# Without one, carry forward the urgent build from the local feed history.
+if [[ $# -lt 3 && -f "${UPDATES}/appcast.xml" ]]; then
+    URGENT_BUILD="$(python3 scripts/urgent-build.py "${UPDATES}/appcast.xml")"
 fi
 ./build-app.sh --release
 TOOLS=".build/artifacts/sparkle/Sparkle/bin"
@@ -110,7 +121,8 @@ ditto -c -k --sequesterRsrc --keepParent "${APP}" "${STAGED_ARCHIVE}"
 SIGNATURE="$("${TOOLS}/sign_update" ${SPARKLE_KEY[@]+"${SPARKLE_KEY[@]}"} -p "${STAGED_ARCHIVE}")"
 # Check against the key embedded in the app, not just the one that signed.
 swift scripts/verify-update-signature.swift "${SPARKLE_PUBLIC_KEY}" "${STAGED_ARCHIVE}" "${SIGNATURE}"
-"${TOOLS}/generate_appcast" ${SPARKLE_KEY[@]+"${SPARKLE_KEY[@]}"} --download-url-prefix "${SPARKLE_FEED_URL%/*}/" "${STAGING}/updates"
+"${TOOLS}/generate_appcast" ${SPARKLE_KEY[@]+"${SPARKLE_KEY[@]}"} --download-url-prefix "${SPARKLE_FEED_URL%/*}/" \
+    ${URGENT_BUILD:+--critical-update-version "${URGENT_BUILD}"} "${STAGING}/updates"
 # Also verify the actual signature written into appcast.xml matches the archive.
 FEED_SIG="$(python3 -c '
 import re, sys
@@ -121,6 +133,11 @@ if not m:
 print(m.group(1))
 ' "${STAGING}/updates/appcast.xml" "${WTP_BUILD}")"
 swift scripts/verify-update-signature.swift "${SPARKLE_PUBLIC_KEY}" "${STAGED_ARCHIVE}" "${FEED_SIG}"
+FEED_URGENT="$(python3 scripts/urgent-build.py "${STAGING}/updates/appcast.xml" "${WTP_BUILD}")"
+if [[ "${FEED_URGENT}" != "${URGENT_BUILD}" ]]; then
+    echo "The feed marks build '${FEED_URGENT}' urgent, not '${URGENT_BUILD}'." >&2
+    exit 1
+fi
 # Only expose artifacts after signing and feed generation both succeed.
 # Roll back to the previous updates directory if the swap fails partway.
 BACKUP="${UPDATES}.prev.$$"
@@ -136,5 +153,8 @@ if ! mv "${STAGING}/updates" "${UPDATES}"; then
 fi
 rm -rf "${BACKUP}"
 
+if [[ -n "${URGENT_BUILD}" ]]; then
+    echo "Urgent for copies older than build ${URGENT_BUILD}."
+fi
 echo "Prepared ${ARCHIVE}, ${UPDATES}/appcast.xml and .build/WhatThePort.dmg"
 echo "Publish the updates directory at ${SPARKLE_FEED_URL%/*}/ and replace the website download with .build/WhatThePort.dmg."

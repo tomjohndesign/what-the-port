@@ -124,6 +124,11 @@ final class CloudHandoverCenter: ObservableObject {
     /// The lid opened while work was still leaving: bring it back after.
     private var returnWhenDone = false
 
+    /// Whether relaunching now would cut a hand-over short: work is on the move,
+    /// or running in the cloud, which launching brings back (`applySettings`).
+    /// One that failed to come back doesn't count, since launching retries it.
+    var isHandingOver: Bool { work != nil || handovers.contains { $0.state != .failed } }
+
     struct PendingCleanup: Codable, Equatable {
         let handoverID: String
         let machine: CloudMachine

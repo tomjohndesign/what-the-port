@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "空闲 %@ · 无连接";
 "Image" = "镜像";
 "Installed" = "已安装";
-"Installs when your Mac is idle, or straight away from the notification." = "在 Mac 空闲时安装，或从通知中立即安装。";
+"Installs when your Mac is idle, or straight away from the notification. Urgent fixes install within minutes." = "在 Mac 空闲时安装，或从通知中立即安装。紧急修复会在几分钟内安装。";
 "Install…" = "安装…";
 "Integrations" = "集成";
 "It" = "服务器";
@@ -275,6 +275,7 @@
 "The command couldn’t be installed." = "无法安装命令。";
 "The dots settle into the colon in your menu bar. Press ⌥⌘P any time to open it." = "圆点会变为菜单栏中的冒号，随时按 ⌥⌘P 即可打开。";
 "The updater couldn’t start: %@" = "无法启动更新器：%@";
+"This is an important update. Restart now, or it installs by itself soon." = "这是重要更新。请立即重启，否则稍后会自动安装。";
 "Time" = "时间";
 "Tip jar" = "打赏";
 "Type wtp in any terminal to browse, open and stop your servers, with the same details and Clean up. Optional." = "在任意终端输入 wtp，即可浏览、打开和停止服务器，也能查看详情和清理。此功能可选。";

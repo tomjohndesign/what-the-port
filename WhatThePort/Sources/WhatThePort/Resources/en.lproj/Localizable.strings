@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "Idle %@ · no connections";
 "Image" = "Image";
 "Installed" = "Installed";
-"Installs when your Mac is idle, or straight away from the notification." = "Installs when your Mac is idle, or straight away from the notification.";
+"Installs when your Mac is idle, or straight away from the notification. Urgent fixes install within minutes." = "Installs when your Mac is idle, or straight away from the notification. Urgent fixes install within minutes.";
 "Install…" = "Install…";
 "Integrations" = "Integrations";
 "It" = "It";
@@ -275,6 +275,7 @@
 "The command couldn’t be installed." = "The command couldn’t be installed.";
 "The dots settle into the colon in your menu bar. Press ⌥⌘P any time to open it." = "The dots settle into the colon in your menu bar. Press ⌥⌘P any time to open it.";
 "The updater couldn’t start: %@" = "The updater couldn’t start: %@";
+"This is an important update. Restart now, or it installs by itself soon." = "This is an important update. Restart now, or it installs by itself soon.";
 "Time" = "Time";
 "Tip jar" = "Tip jar";
 "Type wtp in any terminal to browse, open and stop your servers, with the same details and Clean up. Optional." = "Type wtp in any terminal to browse, open and stop your servers, with the same details and Clean up. Optional.";

@@ -119,7 +119,7 @@
 "Idle %@ · no connections" = "アイドル %@ · 接続なし";
 "Image" = "イメージ";
 "Installed" = "インストール済み";
-"Installs when your Mac is idle, or straight away from the notification." = "Mac がアイドル状態のとき、または通知からすぐにインストールします。";
+"Installs when your Mac is idle, or straight away from the notification. Urgent fixes install within minutes." = "Mac がアイドル状態のとき、または通知からすぐにインストールします。緊急の修正は数分以内にインストールされます。";
 "Install…" = "インストール…";
 "Integrations" = "連携";
 "It" = "このサーバー";
@@ -275,6 +275,7 @@
 "The command couldn’t be installed." = "コマンドをインストールできませんでした。";
 "The dots settle into the colon in your menu bar. Press ⌥⌘P any time to open it." = "ドットがメニューバーのコロンに変わります。⌥⌘P でいつでも開けます。";
 "The updater couldn’t start: %@" = "アップデーターを起動できませんでした：%@";
+"This is an important update. Restart now, or it installs by itself soon." = "重要なアップデートです。今すぐ再起動しない場合は、まもなく自動でインストールされます。";
 "Time" = "時刻";
 "Tip jar" = "チップ";
 "Type wtp in any terminal to browse, open and stop your servers, with the same details and Clean up. Optional." = "ターミナルで wtp と入力すると、同じ詳細情報とクリーンアップ機能でサーバーを確認・開く・停止できます。任意。";
