@@ -20,9 +20,8 @@ struct UpdateTimingTests {
 
     @Test func urgentUpdatesInstallWithinMinutes() {
         func canInstall(waited: TimeInterval = 0, idleFor: TimeInterval = 0, screenLocked: Bool = false,
-                        appInUse: Bool = false, handingOver: Bool = false) -> Bool {
-            UpdateTiming.canInstallUrgent(waited: waited, idleFor: idleFor, screenLocked: screenLocked,
-                                          appInUse: appInUse, handingOver: handingOver)
+                        appInUse: Bool = false) -> Bool {
+            UpdateTiming.canInstallUrgent(waited: waited, idleFor: idleFor, screenLocked: screenLocked, appInUse: appInUse)
         }
         // Straight away when none of the app's windows is open, even with someone at the Mac.
         #expect(canInstall())
@@ -32,8 +31,46 @@ struct UpdateTimingTests {
         #expect(canInstall(idleFor: UpdateTiming.urgentIdleThreshold, appInUse: true))
         #expect(canInstall(waited: UpdateTiming.urgentLimit, appInUse: true))
         #expect(canInstall(screenLocked: true, appInUse: true))
-        // Nothing interrupts a hand-over.
-        #expect(!canInstall(waited: 3600, idleFor: 3600, screenLocked: true, handingOver: true))
+    }
+
+    @Test func waitsForHandoversAndRespectsSettings() {
+        // Nobody at the Mac, so nothing else holds an update back.
+        func shouldInstall(requested: Bool = false, automatic: Bool = true, workMoving: Bool = false,
+                           workInCloud: Bool = false, urgentFor: TimeInterval?) -> Bool {
+            UpdateTiming.shouldInstall(requested: requested, automatic: automatic, workMoving: workMoving, workInCloud: workInCloud,
+                                       urgentFor: urgentFor, idleFor: 3600, screenLocked: true, appInUse: false)
+        }
+        for urgentFor in [nil, 3600] as [TimeInterval?] {
+            #expect(shouldInstall(urgentFor: urgentFor))
+            // Hold off for work that's moving or in the cloud.
+            #expect(!shouldInstall(workMoving: true, workInCloud: true, urgentFor: urgentFor))
+            #expect(!shouldInstall(workInCloud: true, urgentFor: urgentFor))
+            // Turning automatic checks or installs off counts for an update that's already waiting.
+            #expect(!shouldInstall(automatic: false, urgentFor: urgentFor))
+            // Restart now always works, once work has finished moving.
+            #expect(shouldInstall(requested: true, automatic: false, workInCloud: true, urgentFor: urgentFor))
+            #expect(!shouldInstall(requested: true, workMoving: true, urgentFor: urgentFor))
+        }
+        // Otherwise an ordinary update keeps its own timing, and an urgent one doesn't wait for idle.
+        func busy(urgentFor: TimeInterval?) -> Bool {
+            UpdateTiming.shouldInstall(requested: false, automatic: true, workMoving: false, workInCloud: false, urgentFor: urgentFor,
+                                       idleFor: 0, screenLocked: false, appInUse: false)
+        }
+        #expect(!busy(urgentFor: nil))
+        #expect(busy(urgentFor: 0))
+    }
+
+    @Test func openWindowsGetTheirWaitAfterAHold() {
+        let found = Date(timeIntervalSince1970: 0), now = found.addingTimeInterval(3600)
+        func canInstall(held: Bool) -> Bool {
+            let since = UpdateTiming.urgentSince(found, held: held, now: now)!
+            return UpdateTiming.canInstallUrgent(waited: now.timeIntervalSince(since), idleFor: 0, screenLocked: false, appInUse: true)
+        }
+        // An hour behind a hand-over or a setting doesn't use up the limit.
+        #expect(!canInstall(held: true))
+        #expect(canInstall(held: false))
+        // Being held doesn't make an ordinary update urgent.
+        #expect(UpdateTiming.urgentSince(nil, held: true, now: now) == nil)
     }
 
     @Test func findsUrgentReleasesOnlyInSignedFeeds() throws {

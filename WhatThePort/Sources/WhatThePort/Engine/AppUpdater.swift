@@ -78,10 +78,12 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
         let build: String
         /// Sparkle's handler that installs the update and relaunches.
         let install: () -> Void
-        /// Since when it has been urgent: from the start, or once a newer urgent
-        /// release is out. Nil for an ordinary update.
+        /// Since when it has been urgent and free to install: from the start, or
+        /// once a newer urgent release is out. Nil for an ordinary update.
         var urgentSince: Date?
         var announcedUrgent = false
+        /// Someone chose Restart now.
+        var requested = false
         /// When the update feed was last read.
         var feedReadAt = Date()
     }
@@ -111,8 +113,14 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
         watchForIdle()
     }
 
-    /// Installs the downloaded update and relaunches. Does nothing until one is ready.
-    func installUpdate() {
+    /// Restart now, from the notification. If work is on its way to or from the
+    /// cloud, this restarts once it arrives. Does nothing until an update is ready.
+    func restartToUpdate() {
+        ready?.requested = true
+        installIfGoodMoment()
+    }
+
+    private func installUpdate() {
         guard let ready else { return }
         stopWatchingForIdle()
         AlertCenter.shared.clearUpdateAnnouncement()
@@ -146,6 +154,9 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
 
     /// Every minute while an update waits.
     private func reconsider() {
+        let held = !installsAutomatically || CloudHandoverCenter.shared.isHandingOver
+        let since = UpdateTiming.urgentSince(ready?.urgentSince, held: held, now: Date())
+        ready?.urgentSince = since
         if isGoodMoment {
             installUpdate()
         } else {
@@ -155,22 +166,24 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
     }
 
     private var isGoodMoment: Bool {
-        if let since = ready?.urgentSince, installsAutomatically {
-            return UpdateTiming.canInstallUrgent(waited: Date().timeIntervalSince(since), idleFor: Self.idleSeconds,
-                                                 screenLocked: Self.screenLocked, appInUse: Self.appInUse,
-                                                 handingOver: CloudHandoverCenter.shared.isHandingOver)
-        }
-        return UpdateTiming.canInstall(idleFor: Self.idleSeconds, screenLocked: Self.screenLocked, appInUse: Self.appInUse)
+        guard let ready else { return false }
+        let cloud = CloudHandoverCenter.shared
+        return UpdateTiming.shouldInstall(
+            requested: ready.requested, automatic: installsAutomatically,
+            workMoving: cloud.isMovingWork, workInCloud: cloud.isHandingOver,
+            urgentFor: ready.urgentSince.map { Date().timeIntervalSince($0) },
+            idleFor: Self.idleSeconds, screenLocked: Self.screenLocked, appInUse: Self.appInUse
+        )
     }
 
-    /// Turning either setting off while an urgent update waits puts it back on
-    /// the ordinary timing.
+    /// Off once either setting is turned off, even if an update already waits.
+    /// That one then installs from the notification or when the app quits.
     private var installsAutomatically: Bool {
         guard let updater = controller?.updater else { return false }
         return updater.automaticallyChecksForUpdates && updater.automaticallyDownloadsUpdates
     }
 
-    /// Clicking the notification restarts, so it waits for a hand-over to finish.
+    /// It can't install soon during a hand-over, so this waits for that to finish.
     private func announceIfUrgent() {
         guard let update = ready, update.urgentSince != nil, !update.announcedUrgent, installsAutomatically,
               !CloudHandoverCenter.shared.isHandingOver else { return }
@@ -263,6 +276,18 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
 
 /// When a downloaded update may install and relaunch the app by itself.
 enum UpdateTiming {
+    /// Whether to install now. Nothing interrupts work moving to or from the
+    /// cloud. Work already there comes back when the app relaunches, so only
+    /// someone choosing Restart now does that.
+    static func shouldInstall(requested: Bool, automatic: Bool, workMoving: Bool, workInCloud: Bool, urgentFor waited: TimeInterval?,
+                              idleFor idle: TimeInterval, screenLocked: Bool, appInUse: Bool) -> Bool {
+        if workMoving { return false }
+        if requested { return true }
+        guard automatic, !workInCloud else { return false }
+        if let waited { return canInstallUrgent(waited: waited, idleFor: idle, screenLocked: screenLocked, appInUse: appInUse) }
+        return canInstall(idleFor: idle, screenLocked: screenLocked, appInUse: appInUse)
+    }
+
     /// Ten minutes without input means nobody is looking at the menu bar.
     static let idleThreshold: TimeInterval = 10 * 60
 
@@ -277,11 +302,17 @@ enum UpdateTiming {
     /// Nor does a window that stays in use hold an urgent update back longer than this.
     static let urgentLimit: TimeInterval = 5 * 60
 
+    /// Time spent held back by a hand-over or the settings doesn't count towards
+    /// the limit, so an open window still gets its short wait afterwards.
+    static func urgentSince(_ since: Date?, held: Bool, now: Date) -> Date? {
+        since != nil && held ? now : since
+    }
+
     /// An urgent update installs straight away unless one of the app's windows
-    /// is open, which gets a short wait. It never interrupts a Cloud hand-over.
+    /// is open, which gets a short wait.
     static func canInstallUrgent(waited: TimeInterval, idleFor idle: TimeInterval, screenLocked: Bool,
-                                 appInUse: Bool, handingOver: Bool) -> Bool {
-        !handingOver && (screenLocked || !appInUse || idle >= urgentIdleThreshold || waited >= urgentLimit)
+                                 appInUse: Bool) -> Bool {
+        screenLocked || !appInUse || idle >= urgentIdleThreshold || waited >= urgentLimit
     }
 }
 

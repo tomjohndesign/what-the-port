@@ -319,7 +319,7 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         Task { @MainActor in
             if announcement == "update" {
                 // Restarting is the notification's only purpose, so a click on it restarts too.
-                AppUpdater.shared.installUpdate()
+                AppUpdater.shared.restartToUpdate()
             } else if announcement == "tip" {
                 // The tip jar is the reminder's main action, so a click on it goes there too.
                 if action == Action.share { self.share() } else { NSWorkspace.shared.open(FeedbackLink.tip) }
