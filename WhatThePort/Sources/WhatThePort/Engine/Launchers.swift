@@ -33,8 +33,8 @@ enum EditorLauncher {
 
 enum SessionLauncher {
     /// Opens a new terminal window that resumes the session, in the terminal
-    /// chosen in Settings.
-    static func resume(_ session: AgentSession, fallbackDirectory: String?) {
+    /// chosen in Settings. A `prompt` is sent as the session's next message.
+    static func resume(_ session: AgentSession, fallbackDirectory: String?, prompt: String? = nil) {
         guard Shell.isSafeSessionID(session.id) else {
             NSSound.beep()
             return
@@ -44,7 +44,7 @@ enum SessionLauncher {
         #!/bin/zsh -l
         /bin/rm -f -- "$0"
         cd \(Shell.quote(directory))
-        \(session.kind.resumeCommand) \(Shell.quote(session.id))
+        \(session.kind.resumeCommand) \(Shell.quote(session.id))\(prompt.map { " " + Shell.quote($0) } ?? "")
         """
         let unique = String(UUID().uuidString.prefix(8))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("whattheport-resume-\(unique).command")

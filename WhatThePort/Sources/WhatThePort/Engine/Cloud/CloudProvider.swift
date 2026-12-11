@@ -112,6 +112,12 @@ extension CloudProvider {
 enum CloudError: LocalizedError {
     case missingCredentials(CloudProviderKind)
     case missingClaudeToken
+    case damagedClaudeToken
+    case rejectedClaudeToken
+    /// The Mac was about to sleep before the project had been copied.
+    case outOfTime
+    /// The Mac slept, or the app quit, after Claude had stopped to move.
+    case interruptedBySleep
     case http(status: Int, message: String)
     case unexpectedResponse(String)
     case transient(String)
@@ -137,6 +143,14 @@ enum CloudError: LocalizedError {
                                    : L10n.format("Add your %@ key in Settings → Cloud.", kind.name)
         case .missingClaudeToken:
             return L10n.text("Add a Claude Code token in Settings → Cloud.")
+        case .damagedClaudeToken:
+            return L10n.text("The saved Claude Code token is incomplete. Get a new one in Settings → Cloud.")
+        case .rejectedClaudeToken:
+            return L10n.text("Claude Code didn't accept the saved token. Get a new one in Settings → Cloud.")
+        case .interruptedBySleep:
+            return L10n.text("The Mac went to sleep before Claude could start in the cloud.")
+        case .outOfTime:
+            return L10n.text("The Mac went to sleep before the project was copied, so Claude carries on here.")
         case .http(let status, let message): return status == 401 || status == 403
             ? L10n.text("The cloud provider didn't accept the key.")
             : "HTTP \(status): \(message)"

@@ -35,7 +35,9 @@ struct ProjectSnapshot: Codable, Equatable {
         return result.output
     }
 
-    static func take(root: String, id: String) throws -> ProjectSnapshot {
+    /// `keep` pins the snapshot with a private ref until `release`, so Git
+    /// can't clean it up. One only read straight away doesn't need that.
+    static func take(root: String, id: String, keep: Bool = true) throws -> ProjectSnapshot {
         let head = Git.run(["rev-parse", "--verify", "-q", "HEAD"], in: root)
         let parent = head.status == 0 ? head.output : nil
         let tree = try currentTree(root: root)
@@ -43,7 +45,7 @@ struct ProjectSnapshot: Codable, Equatable {
         if let parent { arguments += ["-p", parent] }
         let commit = try Git.required(arguments, in: root, environment: Git.identity)
         let ref = "refs/whattheport/handover/\(id)"
-        _ = try Git.required(["update-ref", ref, commit], in: root)
+        if keep { _ = try Git.required(["update-ref", ref, commit], in: root) }
         let branch = Git.run(["symbolic-ref", "--short", "-q", "HEAD"], in: root)
         return ProjectSnapshot(root: root, branch: branch.status == 0 ? branch.output : nil, commit: commit, tree: tree, ref: ref)
     }
@@ -68,6 +70,23 @@ struct ProjectSnapshot: Codable, Equatable {
         guard result.status == 0 else { throw CloudError.gitFailed(result.error) }
         guard result.data.count <= Self.maximumBytes else { throw CloudError.tooLarge(result.data.count / 1_048_576) }
         return result.data
+    }
+
+    /// What changed in the project since `earlier`, as a patch.
+    func changes(since earlier: ProjectSnapshot) throws -> Data {
+        guard tree != earlier.tree else { return Data() }
+        // No renames, and nothing from the person's own diff settings, so `git apply` reads it anywhere.
+        let result = Git.runData(["diff", "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
+                                  "--src-prefix=a/", "--dst-prefix=b/", earlier.tree, tree], in: root)
+        guard result.status == 0 else { throw CloudError.gitFailed(result.error) }
+        return result.data
+    }
+
+    /// The bytes Git tracks in the project, to copy small projects first.
+    static func size(of root: String) -> Int {
+        Git.run(["ls-tree", "-r", "-l", "HEAD"], in: root).output.split(separator: "\n").reduce(0) { total, line in
+            total + (line.split(whereSeparator: \.isWhitespace).dropFirst(3).first.flatMap { Int($0) } ?? 0)
+        }
     }
 
     /// Brings the cloud's diff home. `stamp` names the branch if one is needed.

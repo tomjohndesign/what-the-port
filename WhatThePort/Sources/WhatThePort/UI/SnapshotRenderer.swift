@@ -48,6 +48,9 @@ enum SnapshotRenderer {
             .background(Theme.snapshotBackground)
             .environment(\.colorScheme, scheme)
         renderWindow(cloudView, size: NSHostingView(rootView: cloudView).fittingSize, to: output.appendingPathComponent("servers-cloud.png"))
+        // Back from the cloud, with a card for each conversation.
+        CloudHandoverCenter.shared.showNotePreview()
+        renderWindow(cloudView, size: NSHostingView(rootView: cloudView).fittingSize, to: output.appendingPathComponent("servers-cloud-back.png"))
 
         for pane in SettingsPane.allCases {
             renderWindow(SettingsView(monitor: monitor, initialPane: pane), size: CGSize(width: 740, height: 560),

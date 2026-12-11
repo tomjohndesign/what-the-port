@@ -61,6 +61,8 @@ enum Preferences {
     static let cloudClosingAngle = "cloud.closingAngle"
     /// Open each session in the terminal again when it comes back.
     static let cloudReopen = "cloud.reopen"
+    /// When the token Claude Code refused in the cloud was saved.
+    static let cloudRejectedToken = "cloud.rejectedToken"
     /// A chime (and a trackpad tap) as work leaves and comes back.
     static let cloudSound = "cloud.sound"
 
