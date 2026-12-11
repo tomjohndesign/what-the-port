@@ -521,7 +521,11 @@ final class CloudHandoverCenter: ObservableObject {
             _ = await bringBack(handover)
             return .stopped
         }
-        // One that didn't start comes back with the others, and its note says so.
+        // One that didn't start comes back with the others, and its note says
+        // so. Its token shouldn't wait there until then.
+        for session in handover.sessions where session.handle == nil {
+            _ = try? await provider.run(CloudScripts.removeToken(handover: id, session: session.id), on: machine, timeout: 30)
+        }
         return .moved(sessions: handles.count)
     }
 
@@ -721,9 +725,8 @@ final class CloudHandoverCenter: ObservableObject {
         for session in handover.sessions {
             let run = runs[session.id]
             let harness = session.harness ?? .terminal
-            let started = run.map { $0.state != .stopped || $0.addedTurns } ?? false
-            let prompt = started || outcome != .unchanged ? CloudScripts.returnPrompt(state: run?.state ?? .stopped, outcome: outcome)
-                                                          : CloudScripts.moveFailedPrompt
+            let started = run.map { $0.state != .unstarted || $0.addedTurns } ?? false
+            let prompt = started ? CloudScripts.returnPrompt(state: run?.state ?? .stopped, outcome: outcome) : CloudScripts.moveFailedPrompt
             // One that never ran there goes back to how it was, whatever the setting.
             let reopens = !started || env.shouldReopen()
             if reopens { env.reopen(session.id, session.directory, harness, prompt) }
@@ -731,7 +734,7 @@ final class CloudHandoverCenter: ObservableObject {
             add(CloudNote(sessionID: session.id, project: handover.projectName, title: session.title, directory: session.directory,
                           harness: harness, conductorChat: session.conductorChat, kind: kind,
                           message: started ? run?.last.map { String($0.text.prefix(1200)) } : L10n.text("Claude couldn't start in the cloud."),
-                          changes: started || outcome != .unchanged ? outcome.summary : nil, prompt: prompt,
+                          changes: started ? outcome.summary : nil, prompt: prompt,
                           reopened: harness == .terminal && reopens))
         }
     }
@@ -765,7 +768,7 @@ final class CloudHandoverCenter: ObservableObject {
         var runs: [String: CloudRun] = [:]
         for session in handover.sessions where Shell.isSafeSessionID(session.id) {
             let state = (try? String(contentsOf: inbox.appendingPathComponent("claude/\(session.id).state"), encoding: .utf8))
-                .flatMap { CloudScripts.CloudState(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? .stopped
+                .flatMap { CloudScripts.CloudState(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? .unstarted
             runs[session.id] = CloudRun(state: state, addedTurns: false, last: nil)
             let cloud = inbox.appendingPathComponent("claude/\(session.id).jsonl")
             guard let data = try? Data(contentsOf: cloud) else { continue }

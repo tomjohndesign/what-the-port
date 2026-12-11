@@ -19,6 +19,9 @@ private final class LocalCloud: CloudProvider, @unchecked Sendable {
     /// Each start runs, but the Mac never hears back.
     var loseStartReply = false
     var failStart = false
+    /// Conversations whose start fails while others work.
+    var failStartOf: String?
+    var onStart: @Sendable () async -> Void = {}
 
     init(home: URL, root: String, claude: String) throws {
         self.home = home
@@ -55,7 +58,8 @@ private final class LocalCloud: CloudProvider, @unchecked Sendable {
     }
 
     func start(_ script: String, on machine: CloudMachine) async throws -> String {
-        if failStart { throw CloudError.commandFailed("start boom") }
+        await onStart()
+        if failStart || failStartOf.map(script.contains) == true { throw CloudError.commandFailed("start boom") }
         let process = make(script)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -116,6 +120,8 @@ private final class Mac {
     var working = true
     var tokenProblem: CloudError?
     var sleepHold: TimeInterval = 25
+    /// A second chat working in the same project.
+    var second: String?
     var pid: pid_t = 999
     var terminated: [pid_t] = []
     var reopened: [(id: String, prompt: String?)] = []
@@ -148,8 +154,9 @@ private final class Mac {
         CloudEnvironment(
             stateURL: stateURL, isEnabled: { true }, providerKind: { .vercel }, makeProvider: { [cloud] _ in cloud },
             claudeToken: { "sk-ant-oat01-123456789012345678901234567890" }, tokenProblem: { self.tokenProblem },
-            candidates: { self.working ? [LiveClaudeSession(pid: self.pid, sessionID: self.session, directory: self.repo.path, busy: true, harness: self.harness, name: "x")] : [] },
-            transcriptFor: { _, _ in self.transcript },
+            candidates: { self.working ? [LiveClaudeSession(pid: self.pid, sessionID: self.session, directory: self.repo.path, busy: true, harness: self.harness, name: "x")]
+                + (self.second.map { [LiveClaudeSession(pid: 1000, sessionID: $0, directory: self.repo.path, busy: true, harness: self.harness, name: "y")] } ?? []) : [] },
+            transcriptFor: { id, _ in self.transcript.deletingLastPathComponent().appendingPathComponent("\(id).jsonl") },
             terminateLocal: { self.terminated += $0 }, reopen: { self.reopened.append(($0, $3)) },
             playCue: { _ in }, recordUsage: {}, announceHandover: { _, _ in }, announceBlocked: { self.blocked.append($0) },
             announceNote: { self.notes.append($0) }, announceReturnFailed: { project, _ in self.returnFailures.append(project) },
@@ -285,6 +292,49 @@ extension CloudHandoverTests {
         #expect(mac.reopened.map(\.prompt) == [CloudScripts.moveFailedPrompt])
         #expect(mac.center.phase == .idle && mac.cloud.leftovers().isEmpty)
         #expect(mac.cloud.stops == 1)
+    }
+
+    /// One of two chats in a project starts: its work is kept, and the other
+    /// is told it never ran, without its token waiting in the cloud.
+    @Test @MainActor func oneChatFailingToStartKeepsTheOthersWork() async throws {
+        let mac = try Mac(self)
+        let second = "99999999-2222-3333-4444-555555555555"
+        mac.second = second
+        mac.cloud.failStartOf = second
+        try "{\"type\":\"user\"}\n".write(to: mac.transcript.deletingLastPathComponent().appendingPathComponent("\(second).jsonl"), atomically: true, encoding: .utf8)
+        mac.center.handOver(reason: .lidClosing)
+        await mac.center.waitForIdle()
+        try await mac.cloud.waitForClaude()
+        #expect(mac.center.phase == .inCloud)
+        #expect(mac.cloud.leftovers().allSatisfy { !$0.contains("token-") })
+        mac.center.bringBack()
+        await mac.center.waitForIdle()
+        #expect(mac.file("button.txt") == "blue\n")
+        let first = try #require(mac.notes.first { $0.id == mac.session }), other = try #require(mac.notes.first { $0.id == second })
+        #expect(first.kind == .returned && first.message == Mac.said)
+        #expect(other.kind == .couldNotMove && other.prompt == CloudScripts.moveFailedPrompt && other.changes == nil)
+    }
+
+    /// Claude can edit files and crash before it says anything.
+    @Test @MainActor func crashingBeforeSayingAnythingIsNotCalledNeverStarted() async throws {
+        let mac = try Mac(self, claude: "echo blue > button.txt\nexit 1")
+        mac.center.handOver(reason: .lidClosing)
+        await mac.center.waitForIdle()
+        try await mac.cloud.waitForClaude()
+        mac.center.bringBack()
+        await mac.center.waitForIdle()
+        let note = try #require(mac.notes.first)
+        #expect(note.kind == .returned && note.changes == ProjectSnapshot.Outcome.applied(files: 1).summary)
+        #expect(note.prompt.contains("stopped early"))
+    }
+
+    @Test @MainActor func openingTheLidWhileClaudeStartsStillBringsItBack() async throws {
+        let mac = try Mac(self)
+        mac.cloud.onStart = { @MainActor in mac.center.bringBack() }
+        mac.center.handOver(reason: .lidClosing)
+        await mac.center.waitForIdle()
+        #expect(mac.center.phase == .idle && mac.center.handovers.isEmpty)
+        #expect(mac.notes.count == 1)
     }
 
     /// What happened on 2 December: the cloud refused the token straight away.

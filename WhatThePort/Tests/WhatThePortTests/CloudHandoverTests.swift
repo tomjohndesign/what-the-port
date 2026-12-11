@@ -402,7 +402,7 @@ struct CloudHandoverTests {
         try "\(sleeper.processIdentifier)\n".write(to: state.appendingPathComponent("busy.pid"), atomically: true, encoding: .utf8)
         try "1\n".write(to: state.appendingPathComponent("failed.exit"), atomically: true, encoding: .utf8)
 
-        let collect = bash(CloudScripts.collect(handover: "st", project: project.path, sessions: ["busy", "failed"]), home: home)
+        let collect = bash(CloudScripts.collect(handover: "st", project: project.path, sessions: ["busy", "failed", "never"]), home: home)
         #expect(collect.status == 0, "\(collect.output)")
         let archive = try Data(contentsOf: URL(fileURLWithPath: CloudScripts.outArchive("st")))
         try? FileManager.default.removeItem(atPath: CloudScripts.outArchive("st"))
@@ -410,6 +410,7 @@ struct CloudHandoverTests {
         try Tar.extract(archive, into: back)
         #expect(try String(contentsOf: back.appendingPathComponent("claude/busy.state"), encoding: .utf8) == "working\n")
         #expect(try String(contentsOf: back.appendingPathComponent("claude/failed.state"), encoding: .utf8) == "stopped\n")
+        #expect(try String(contentsOf: back.appendingPathComponent("claude/never.state"), encoding: .utf8) == "unstarted\n")
         sleeper.waitUntilExit()
         #expect(sleeper.terminationReason == .uncaughtSignal)
     }

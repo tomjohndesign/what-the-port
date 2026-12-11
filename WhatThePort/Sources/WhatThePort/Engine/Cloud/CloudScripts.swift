@@ -111,6 +111,12 @@ enum CloudScripts {
         return lines.joined(separator: "\n")
     }
 
+    /// Deletes the token kept for a conversation that didn't start, which also
+    /// stops it starting late. One that did start has deleted it already.
+    static func removeToken(handover: String, session: String) -> String {
+        "rm -f \"\(stateFolder)/token-\"\(Shell.quote(handover))\"-\"\(Shell.quote(session))"
+    }
+
     private static func removeConversation(_ session: String) -> String {
         "T=$(find \"$HOME/.claude/projects\" -name \(Shell.quote(session + ".jsonl")) -print -quit 2>/dev/null || true); [ -n \"$T\" ] && rm -rf \"$T\" \"${T%.jsonl}\" || true"
     }
@@ -159,8 +165,10 @@ enum CloudScripts {
         case working
         /// Ended its turn on its own.
         case finished
-        /// Exited with an error, such as a usage limit, or wasn't found.
+        /// Exited with an error, such as a usage limit, or the machine stopped.
         case stopped
+        /// Never ran there.
+        case unstarted
     }
 
     /// The first message a returning conversation gets on the Mac: carry on
@@ -181,7 +189,7 @@ enum CloudScripts {
             lines.append("You'd finished there while I was away. In a few lines, tell me what you did and anything I should check. Don't start new work.")
         case .working:
             lines.append("Carry on with the task here. Start with one line on what you got done in the cloud.")
-        case .stopped:
+        case .stopped, .unstarted:
             lines.append("Your run there stopped early with an error. Carry on with the task here. Start with one line on what you got done in the cloud, if anything.")
         }
         return lines.joined(separator: " ")
@@ -189,7 +197,7 @@ enum CloudScripts {
 
     /// The same, for a conversation that was stopped to move but never left.
     static let moveFailedPrompt = """
-    WhatThePort stopped you to move this conversation to a cloud computer, but the move didn't finish. Nothing ran in the cloud and you're still on the Mac. Carry on with the task you were working on.
+    WhatThePort stopped you to move this conversation to a cloud computer, but the move didn't finish. You didn't run there and you're still on the Mac. Carry on with the task you were working on.
     """
 
     /// Stops Claude, deletes the OAuth token immediately, and packs the project's
@@ -214,7 +222,7 @@ enum CloudScripts {
             let pid = "\"\(stateFolder)/\"\(Shell.quote(session + ".pid"))", exit = "\"\(stateFolder)/\"\(Shell.quote(session + ".exit"))"
             lines.append("for i in 1 2 3 4 5 6; do if [ -f \(pid) ] || [ -f \(exit) ]; then break; fi; sleep 0.5; done")
             lines.append("if [ -f \(pid) ] && kill -0 \"$(cat \(pid))\" 2>/dev/null; then S=working; "
-                         + "elif [ \"$(cat \(exit) 2>/dev/null || true)\" = 0 ]; then S=finished; else S=stopped; fi; "
+                         + "elif [ \"$(cat \(exit) 2>/dev/null || true)\" = 0 ]; then S=finished; elif [ -f \(pid) ] || [ -f \(exit) ]; then S=stopped; else S=unstarted; fi; "
                          + "echo $S > \"$OUT/claude/\"\(Shell.quote(session + ".state"))")
         }
         // Like Ctrl-C, so Claude closes its turn, then make sure.
