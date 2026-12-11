@@ -451,7 +451,8 @@
 "Dismiss" = "Ausblenden";
 "Dismiss all" = "Alle ausblenden";
 "Incomplete" = "Unvollständig";
-"More from the cloud: %d" = "Mehr aus der Cloud: %d";
+"From the cloud: %d" = "Aus der Cloud: %d";
+"Claude couldn't start in the cloud." = "Claude konnte in der Cloud nicht starten.";
 "Not accepted" = "Nicht akzeptiert";
 "Open again in your terminal" = "Wieder in deinem Terminal geöffnet";
 "Open in terminal" = "Im Terminal öffnen";

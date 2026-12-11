@@ -16,6 +16,9 @@ private final class LocalCloud: CloudProvider, @unchecked Sendable {
     var afterSetup: @Sendable () async -> Void = {}
     var failFinish = false
     var failCollect = false
+    /// Each start runs, but the Mac never hears back.
+    var loseStartReply = false
+    var failStart = false
 
     init(home: URL, root: String, claude: String) throws {
         self.home = home
@@ -52,12 +55,17 @@ private final class LocalCloud: CloudProvider, @unchecked Sendable {
     }
 
     func start(_ script: String, on machine: CloudMachine) async throws -> String {
+        if failStart { throw CloudError.commandFailed("start boom") }
         let process = make(script)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
         let id = "\(process.processIdentifier)"
         lock.withLock { running[id] = process }
+        if loseStartReply {
+            try await waitForClaude()
+            throw CloudError.transient("the Mac slept")
+        }
         return id
     }
 
@@ -108,6 +116,7 @@ private final class Mac {
     var working = true
     var tokenProblem: CloudError?
     var sleepHold: TimeInterval = 25
+    var pid: pid_t = 999
     var terminated: [pid_t] = []
     var reopened: [(id: String, prompt: String?)] = []
     var blocked: [String] = []
@@ -139,7 +148,7 @@ private final class Mac {
         CloudEnvironment(
             stateURL: stateURL, isEnabled: { true }, providerKind: { .vercel }, makeProvider: { [cloud] _ in cloud },
             claudeToken: { "sk-ant-oat01-123456789012345678901234567890" }, tokenProblem: { self.tokenProblem },
-            candidates: { self.working ? [LiveClaudeSession(pid: 999, sessionID: self.session, directory: self.repo.path, busy: true, harness: self.harness, name: "x")] : [] },
+            candidates: { self.working ? [LiveClaudeSession(pid: self.pid, sessionID: self.session, directory: self.repo.path, busy: true, harness: self.harness, name: "x")] : [] },
             transcriptFor: { _, _ in self.transcript },
             terminateLocal: { self.terminated += $0 }, reopen: { self.reopened.append(($0, $3)) },
             playCue: { _ in }, recordUsage: {}, announceHandover: { _, _ in }, announceBlocked: { self.blocked.append($0) },
@@ -249,6 +258,33 @@ extension CloudHandoverTests {
         #expect(note.reopened && !note.canOpen)
         #expect(mac.center.handovers.isEmpty && mac.cloud.leftovers().isEmpty)
         #expect(Git.run(["for-each-ref", "refs/whattheport"], in: mac.root).output.isEmpty)
+    }
+
+    /// The Mac slept as Claude started, and only heard the start "fail" hours
+    /// later. Claude worked there all along, so that work comes back.
+    @Test @MainActor func aStartThatNeverAnsweredKeepsTheWorkItDid() async throws {
+        let mac = try Mac(self)
+        mac.cloud.loseStartReply = true
+        mac.center.handOver(reason: .sleeping)
+        await mac.center.waitForIdle()
+        #expect(mac.file("button.txt") == "blue\n")
+        #expect(mac.notes.map(\.kind) == [.returned] && mac.notes.first?.message == Mac.said)
+        #expect(mac.center.phase == .idle && mac.cloud.leftovers().isEmpty)
+    }
+
+    @Test @MainActor func aStartThatReallyFailedGivesTheChatBack() async throws {
+        let mac = try Mac(self)
+        mac.harness = .terminal
+        mac.cloud.failStart = true
+        // The chat was closed and resumed while its project copied.
+        mac.cloud.afterSetup = { @MainActor in mac.pid = 1234 }
+        mac.center.handOver(reason: .lidClosing)
+        await mac.center.waitForIdle()
+        #expect(mac.terminated == [1234], "Only the process that's running now may be stopped")
+        #expect(mac.notes.map(\.kind) == [.couldNotMove])
+        #expect(mac.reopened.map(\.prompt) == [CloudScripts.moveFailedPrompt])
+        #expect(mac.center.phase == .idle && mac.cloud.leftovers().isEmpty)
+        #expect(mac.cloud.stops == 1)
     }
 
     /// What happened on 2 December: the cloud refused the token straight away.

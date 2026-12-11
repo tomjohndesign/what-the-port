@@ -451,7 +451,8 @@
 "Dismiss" = "סגירה";
 "Dismiss all" = "סגירת הכול";
 "Incomplete" = "לא שלם";
-"More from the cloud: %d" = "עוד מהענן: %d";
+"From the cloud: %d" = "מהענן: %d";
+"Claude couldn't start in the cloud." = "Claude לא הצליח להתחיל בענן.";
 "Not accepted" = "לא התקבל";
 "Open again in your terminal" = "נפתח שוב בטרמינל";
 "Open in terminal" = "פתיחה בטרמינל";

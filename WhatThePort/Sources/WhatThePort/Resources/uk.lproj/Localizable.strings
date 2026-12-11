@@ -451,7 +451,8 @@
 "Dismiss" = "Закрити";
 "Dismiss all" = "Закрити все";
 "Incomplete" = "Неповний";
-"More from the cloud: %d" = "Ще з хмари: %d";
+"From the cloud: %d" = "З хмари: %d";
+"Claude couldn't start in the cloud." = "Claude не зміг запуститися в хмарі.";
 "Not accepted" = "Не прийнято";
 "Open again in your terminal" = "Знову відкрито у вашому терміналі";
 "Open in terminal" = "Відкрити в терміналі";

@@ -451,7 +451,8 @@
 "Dismiss" = "关闭";
 "Dismiss all" = "全部关闭";
 "Incomplete" = "不完整";
-"More from the cloud: %d" = "更多云端结果：%d";
+"From the cloud: %d" = "来自云端：%d";
+"Claude couldn't start in the cloud." = "Claude 未能在云端启动。";
 "Not accepted" = "未被接受";
 "Open again in your terminal" = "已在终端中重新打开";
 "Open in terminal" = "在终端中打开";

@@ -126,7 +126,9 @@ enum CloudScripts {
         cd \(Shell.quote(directory))
         unset ANTHROPIC_API_KEY
         TOKEN_FILE="\(stateFolder)/token-"\(quotedHandover)"-"\(quotedSession)
-        export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE")"
+        # Gone when the work was collected before this got to start.
+        CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE" 2>/dev/null)" && [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || exit 1
+        export CLAUDE_CODE_OAUTH_TOKEN
         rm -f "$TOKEN_FILE"
         export IS_SANDBOX=1 CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1
         # Started in the background without a terminal, Claude would inherit
@@ -203,10 +205,14 @@ enum CloudScripts {
             "OUT=\(Shell.quote(out))",
             "rm -rf \"$OUT\" \(Shell.quote(outArchive(handover))) && mkdir -p \"$OUT/claude\"",
         ]
+        // The token goes first, so a Claude that hasn't started yet can't any
+        // more, and one that just read it shows up within the short wait below.
+        lines.append("rm -f \"\(stateFolder)/token-\"\(quotedHandover) \"\(stateFolder)/token-\"\(quotedHandover)-*")
         // Whether each Claude was still working or had finished on its own,
         // so the Mac knows whether to tell it to carry on or ask what it did.
         for session in safeSessions {
             let pid = "\"\(stateFolder)/\"\(Shell.quote(session + ".pid"))", exit = "\"\(stateFolder)/\"\(Shell.quote(session + ".exit"))"
+            lines.append("for i in 1 2 3 4 5 6; do if [ -f \(pid) ] || [ -f \(exit) ]; then break; fi; sleep 0.5; done")
             lines.append("if [ -f \(pid) ] && kill -0 \"$(cat \(pid))\" 2>/dev/null; then S=working; "
                          + "elif [ \"$(cat \(exit) 2>/dev/null || true)\" = 0 ]; then S=finished; else S=stopped; fi; "
                          + "echo $S > \"$OUT/claude/\"\(Shell.quote(session + ".state"))")
@@ -222,9 +228,7 @@ enum CloudScripts {
                 "rm -f \(pidFiles)",
             ]
         }
-        // Delete any remaining token files as soon as Claude is stopped, even if later steps fail.
         lines += [
-            "rm -f \"\(stateFolder)/token-\"\(quotedHandover) \"\(stateFolder)/token-\"\(quotedHandover)-*",
             "cd \(Shell.quote(project))",
             "git add -A",
             "git diff --cached --binary whattheport-base > \"$OUT/changes.patch\"",

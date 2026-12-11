@@ -451,7 +451,8 @@
 "Dismiss" = "Dismiss";
 "Dismiss all" = "Dismiss all";
 "Incomplete" = "Incomplete";
-"More from the cloud: %d" = "More from the cloud: %d";
+"From the cloud: %d" = "From the cloud: %d";
+"Claude couldn't start in the cloud." = "Claude couldn't start in the cloud.";
 "Not accepted" = "Not accepted";
 "Open again in your terminal" = "Open again in your terminal";
 "Open in terminal" = "Open in terminal";

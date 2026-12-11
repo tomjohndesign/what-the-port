@@ -451,7 +451,8 @@
 "Dismiss" = "Ignorer";
 "Dismiss all" = "Tout ignorer";
 "Incomplete" = "Incomplet";
-"More from the cloud: %d" = "Autres retours du cloud : %d";
+"From the cloud: %d" = "Depuis le cloud : %d";
+"Claude couldn't start in the cloud." = "Claude n’a pas pu démarrer dans le cloud.";
 "Not accepted" = "Non accepté";
 "Open again in your terminal" = "Rouverte dans votre terminal";
 "Open in terminal" = "Ouvrir dans le terminal";

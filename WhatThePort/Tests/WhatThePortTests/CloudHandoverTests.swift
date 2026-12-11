@@ -414,6 +414,19 @@ struct CloudHandoverTests {
         #expect(sleeper.terminationReason == .uncaughtSignal)
     }
 
+    /// The lid opened before Claude got going there: it must not start once
+    /// its conversation has been collected.
+    @Test func collectingFirstStopsALateStart() throws {
+        let home = try temporaryFolder()
+        let bin = home.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try "#!/bin/bash\ntouch \"$HOME/started\"\n".write(to: bin.appendingPathComponent("claude"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("claude").path)
+        let late = bash(CloudScripts.run(handover: "late", session: "s", directory: home.path), home: home)
+        #expect(late.status == 1)
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent("started").path))
+    }
+
     @Test func returnPromptCarriesOnOrAsksForAnUpdate() {
         let working = CloudScripts.returnPrompt(state: .working, outcome: .applied(files: 2))
         #expect(working.contains("Carry on with the task here"))

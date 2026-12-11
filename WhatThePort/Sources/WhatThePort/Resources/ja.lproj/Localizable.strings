@@ -451,7 +451,8 @@
 "Dismiss" = "閉じる";
 "Dismiss all" = "すべて閉じる";
 "Incomplete" = "不完全";
-"More from the cloud: %d" = "クラウドからのその他: %d";
+"From the cloud: %d" = "クラウドから: %d";
+"Claude couldn't start in the cloud." = "Claude をクラウドで開始できませんでした。";
 "Not accepted" = "受け付けられません";
 "Open again in your terminal" = "ターミナルで再び開いています";
 "Open in terminal" = "ターミナルで開く";

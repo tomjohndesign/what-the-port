@@ -38,14 +38,10 @@ struct CloudStrip: View {
                 SectionDivider()
             }
         }
-        ForEach(center.notes.prefix(Self.visibleNotes)) { note in
-            CloudNoteCard(note: note, open: { center.open(note) }, dismiss: { center.dismiss(note) })
-            SectionDivider()
-        }
         if center.notes.count > Self.visibleNotes {
             HStack {
-                Text(L10n.format("More from the cloud: %d", center.notes.count - Self.visibleNotes))
-                    .font(Theme.caption).foregroundStyle(Theme.text3)
+                Text(L10n.format("From the cloud: %d", center.notes.count))
+                    .font(Theme.bodyMedium).foregroundStyle(Theme.text1)
                 Spacer(minLength: 8)
                 Button(L10n.text("Dismiss all")) { center.dismissNotes() }
                     .buttonStyle(PillButtonStyle())
@@ -53,10 +49,23 @@ struct CloudStrip: View {
             .padding(.horizontal, Theme.inset)
             .padding(.vertical, 8)
             SectionDivider()
+            ScrollView { cards }.frame(height: 320)
+            SectionDivider()
+        } else {
+            cards
         }
     }
 
-    /// More would push the servers off a small screen.
+    private var cards: some View {
+        VStack(spacing: 0) {
+            ForEach(center.notes) { note in
+                CloudNoteCard(note: note, open: { center.open(note) }, dismiss: { center.dismiss(note) })
+                SectionDivider()
+            }
+        }
+    }
+
+    /// More scroll, as they'd push the servers off a small screen.
     private static let visibleNotes = 3
 
     private var sessionCount: Int { center.handovers.reduce(0) { $0 + $1.sessions.count } }
