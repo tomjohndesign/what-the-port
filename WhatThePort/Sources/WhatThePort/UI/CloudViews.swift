@@ -114,12 +114,10 @@ struct CloudNoteCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if note.canOpen {
-                    HStack(spacing: 8) {
-                        Button(note.harness == .conductor ? L10n.text("Copy message and open chat") : L10n.text("Open in terminal"), action: open)
-                            .buttonStyle(PillButtonStyle())
-                        if note.harness == .conductor {
-                            Text(L10n.text("Paste it to carry on")).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1)
-                        }
+                    // Side by side where the language leaves room.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { openButton; pasteHint }
+                        VStack(alignment: .leading, spacing: 6) { openButton; pasteHint }
                     }
                     .padding(.top, 4)
                 } else {
@@ -137,6 +135,19 @@ struct CloudNoteCard: View {
         }
         .padding(.horizontal, Theme.inset)
         .padding(.vertical, 10)
+    }
+
+    private var openButton: some View {
+        Button(note.harness == .conductor ? L10n.text("Copy message and open chat") : L10n.text("Open in terminal"), action: open)
+            .buttonStyle(PillButtonStyle())
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var pasteHint: some View {
+        if note.harness == .conductor {
+            Text(L10n.text("Paste it to carry on")).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1).fixedSize()
+        }
     }
 }
 

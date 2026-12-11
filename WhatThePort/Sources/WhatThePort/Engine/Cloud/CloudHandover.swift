@@ -433,10 +433,10 @@ final class CloudHandoverCenter: ObservableObject {
             step = .copying(project: project)
             let bundle: Data
             (copied, conversations, bundle) = try await Task.detached { try Self.firstBundle(id: id, root: root, sessions: matched) }.value
-            try await provider.upload(archive: bundle, into: CloudScripts.inbox(id), on: machine)
-            let setup = try await provider.run(CloudScripts.setup(handover: id, root: root, branch: copied.branch,
-                                                                  sessions: matched.map { ($0.session.sessionID, $0.subpath) }),
-                                               on: machine, timeout: 300)
+            let setup = try await provider.upload(archive: bundle, into: CloudScripts.inbox(id),
+                                                  then: CloudScripts.setup(handover: id, root: root, branch: copied.branch,
+                                                                           sessions: matched.map { ($0.session.sessionID, $0.subpath) }),
+                                                  on: machine, timeout: 300)
             guard setup.succeeded, let path = setup.stdout.split(separator: "\n").last.map(String.init), path.hasPrefix("/") else {
                 throw CloudError.commandFailed(String(setup.output.suffix(400)))
             }
@@ -482,10 +482,10 @@ final class CloudHandoverCenter: ObservableObject {
                                 sessions: handover.sessions.map { $0.leaving(transcriptBytes: sizes[$0.id] ?? 0) }, state: .leaving, error: nil)
             update(handover)
             step = .launching
-            try await provider.upload(archive: bundle, into: CloudScripts.inbox(id), on: machine)
-            let finish = try await provider.run(CloudScripts.finish(handover: id, project: remoteRoot, sessions: handover.sessions.map(\.id),
-                                                                    dropped: allIDs.filter { !movingIDs.contains($0) }),
-                                                on: machine, timeout: 120)
+            let finish = try await provider.upload(archive: bundle, into: CloudScripts.inbox(id),
+                                                   then: CloudScripts.finish(handover: id, project: remoteRoot, sessions: handover.sessions.map(\.id),
+                                                                             dropped: allIDs.filter { !movingIDs.contains($0) }),
+                                                   on: machine, timeout: 120)
             guard finish.succeeded else { throw CloudError.commandFailed(String(finish.output.suffix(400))) }
             // Before the first one starts: from here a crash must bring the
             // work back, and a queued clean-up would delete it.

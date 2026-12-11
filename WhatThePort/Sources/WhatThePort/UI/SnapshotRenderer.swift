@@ -18,6 +18,7 @@ enum SnapshotRenderer {
         monitor.scanNow()
 
         let output = URL(fileURLWithPath: directory, isDirectory: true)
+        ClaudeToken.preview = .ready
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
         var pages: [(String, PopoverRoute, Bool)] = [("servers", .servers, false), ("cleanup", .servers, true)]
@@ -60,6 +61,11 @@ enum SnapshotRenderer {
         // The whole Cloud pane, which is taller than the Settings window.
         renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1400),
                      to: output.appendingPathComponent("settings-cloud-full.png"))
+        // A token the cloud refused, which the pane asks to replace.
+        ClaudeToken.preview = .rejected
+        renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1400),
+                     to: output.appendingPathComponent("settings-cloud-token.png"))
+        ClaudeToken.preview = .ready
         let previewStore = UserDefaults(suiteName: "dev.whattheport.snapshot")!
         let vercelPane = CloudPane(previewing: .boat, store: previewStore).formStyle(.grouped).font(Theme.body).frame(width: 540)
         // Waits for the pane to find the Vercel CLI and its account.
@@ -107,6 +113,7 @@ enum SnapshotRenderer {
     static func runOnboarding(monitor: ServerMonitor, directory: String) {
         configureAppearance()
         let output = URL(fileURLWithPath: directory, isDirectory: true)
+        ClaudeToken.preview = .ready
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let samples: [(String, OnboardingStep, UNAuthorizationStatus, SMAppService.Status)] = [
             ("tools-loading", .tools, .authorized, .enabled),

@@ -32,11 +32,16 @@ enum ClaudeToken {
         return CloudSetup.isClaudeToken(token) && token.unicodeScalars.allSatisfy(allowed.contains) ? token : nil
     }
 
+    /// Snapshot mode only: shown instead of reading the Keychain, which would
+    /// ask for permission in a build macOS hasn't seen before.
+    @MainActor static var preview: State?
+
     @MainActor private static var checked: (savedAt: Date, isWhole: Bool)?
 
     /// Decrypts the token only once for each one saved, since Settings asks
     /// every few seconds.
     @MainActor static var state: State {
+        if let preview { return preview }
         guard let savedAt = CloudKeychain.savedAt(.claude) else { return .missing }
         if checked?.savedAt != savedAt { checked = (savedAt, read() != nil) }
         guard checked?.isWhole == true else { return .damaged }

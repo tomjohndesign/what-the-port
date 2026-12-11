@@ -96,6 +96,10 @@ protocol CloudProvider: Sendable {
     /// Unpacks a gzipped tarball into `directory`, creating it.
     func upload(archive: Data, into directory: String, on machine: CloudMachine) async throws
 
+    /// Unpacks a tarball like `upload`, then runs `script`. A provider that can
+    /// do both in one round trip saves seconds the Mac may not have.
+    func upload(archive: Data, into directory: String, then script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult
+
     /// Reads one file, bounded by `CloudHTTP.maxDownloadBytes`.
     func download(_ path: String, from machine: CloudMachine) async throws -> Data
 
@@ -104,6 +108,11 @@ protocol CloudProvider: Sendable {
 }
 
 extension CloudProvider {
+    func upload(archive: Data, into directory: String, then script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
+        try await upload(archive: archive, into: directory, on: machine)
+        return try await run(script, on: machine, timeout: timeout)
+    }
+
     func wake(existing: CloudMachine?, name: String) async throws -> CloudMachine {
         try await wake(existing: existing, name: name, allowCreate: true)
     }
