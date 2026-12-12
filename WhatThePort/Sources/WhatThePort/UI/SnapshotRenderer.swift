@@ -39,15 +39,21 @@ enum SnapshotRenderer {
         }
 
         // The popover while Claude Code works in the cloud.
-        CloudHandoverCenter.shared.showSnapshotPreview()
-        let cloudView = snapshotPage(monitor: monitor, route: .servers, cleaning: false)
-            .frame(width: Theme.popoverWidth)
-            .background(Theme.popoverBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(20)
-            .background(Theme.snapshotBackground)
-            .environment(\.colorScheme, scheme)
-        renderWindow(cloudView, size: NSHostingView(rootView: cloudView).fittingSize, to: output.appendingPathComponent("servers-cloud.png"))
+        // First with work that could move, then with some of it there.
+        let here = [MovableProject(root: "/Users/you/code/design-system", sessions: [.init(id: "a", title: "Port the date picker")]),
+                    MovableProject(root: "/Users/you/code/docs", sessions: [.init(id: "b", title: "Rewrite the install guide")])]
+        MovableProjects.shared.showSnapshotPreview(here)
+        for (name, route) in [("servers-movable", PopoverRoute.servers), ("servers-cloud", .servers), ("cloud", .cloud)] {
+            if name == "servers-cloud" { CloudHandoverCenter.shared.showSnapshotPreview() }
+            let view = snapshotPage(monitor: monitor, route: route, cleaning: false)
+                .frame(width: Theme.popoverWidth)
+                .background(Theme.popoverBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(20)
+                .background(Theme.snapshotBackground)
+                .environment(\.colorScheme, scheme)
+            renderWindow(view, size: NSHostingView(rootView: view).fittingSize, to: output.appendingPathComponent("\(name).png"))
+        }
 
         for pane in SettingsPane.allCases {
             renderWindow(SettingsView(monitor: monitor, initialPane: pane), size: CGSize(width: 740, height: 560),
@@ -96,6 +102,8 @@ enum SnapshotRenderer {
             if let server = monitor.server(port: port) {
                 ServerDetailView(server: server, monitor: monitor, back: {})
             }
+        case .cloud:
+            CloudPage(back: {})
         }
     }
 

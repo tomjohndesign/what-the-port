@@ -63,6 +63,9 @@ struct CloudLiveTests {
         try await Task.sleep(for: .seconds(5))
         #expect(try await provider.isRunning(handle, on: machine), "Claude keeps working after the exec that started it")
 
+        let progress = CloudScripts.progress(sessions: [session])
+        #expect(try await provider.run(progress, on: machine, timeout: 60).stdout == "\(session) working\n")
+
         // Lid opens while Claude is still working.
         clock = Date()
         let awake = machine
@@ -92,10 +95,19 @@ struct CloudLiveTests {
         _ = try await provider.wake(existing: machine, name: name)
         print("wake (resume): \(Date().timeIntervalSince(clock))s")
 
-        // The token and the cloud's copy of the conversation are gone.
-        let leftovers = try await provider.run("ls $HOME/.whattheport/token-live 2>/dev/null; find $HOME/.claude/projects -name '\(session).jsonl'",
+        #expect(try await provider.run(progress, on: machine, timeout: 60).stdout == "\(session) stopped\n")
+
+        // The machine shut down under Claude: its process id is all that's left.
+        _ = try await provider.run("echo 1 > $HOME/.whattheport/\(session).pid; rm $HOME/.whattheport/\(session).exit", on: machine, timeout: 60)
+        #expect(try await provider.run(progress, on: machine, timeout: 60).stdout == "\(session) stopped\n")
+
+        // Once the Mac has everything, the token and the cloud's copy of the conversation go.
+        #expect(try await provider.run(CloudScripts.cleanup(handover: "live", sessions: [session]), on: machine, timeout: 60).succeeded)
+        let leftovers = try await provider.run("ls $HOME/.whattheport; find $HOME/.claude/projects -name '\(session).jsonl'",
                                                on: awake, timeout: 60)
         #expect(leftovers.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        try await provider.stop(awake)
+        // Stopping may be retried, so a stopped machine has to take it.
         try await provider.stop(awake)
     }
 

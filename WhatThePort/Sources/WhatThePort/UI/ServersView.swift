@@ -4,6 +4,9 @@ struct ServersView: View {
     @ObservedObject var monitor: ServerMonitor
     let openServer: (Server) -> Void
     let openSettings: () -> Void
+    let openCloud: () -> Void
+    @ObservedObject private var movable = MovableProjects.shared
+    @ObservedObject private var cloud = CloudHandoverCenter.shared
 
     private let maxVisibleRows = 7
     /// The memory-bar segment under the pointer.
@@ -21,10 +24,12 @@ struct ServersView: View {
     @State private var heldOrder: [Int]?
     @State private var selection: Set<Int> = []
 
-    init(monitor: ServerMonitor, startCleaning: Bool = false, openServer: @escaping (Server) -> Void, openSettings: @escaping () -> Void) {
+    init(monitor: ServerMonitor, startCleaning: Bool = false, openServer: @escaping (Server) -> Void, openSettings: @escaping () -> Void,
+         openCloud: @escaping () -> Void = {}) {
         self.monitor = monitor
         self.openServer = openServer
         self.openSettings = openSettings
+        self.openCloud = openCloud
         _mode = State(initialValue: startCleaning ? .cleanUp : nil)
         _selection = State(initialValue: startCleaning ? Self.suggestedSelection(monitor) : [])
     }
@@ -45,7 +50,7 @@ struct ServersView: View {
                 rows
             }
             SectionDivider()
-            CloudStrip()
+            if mode == nil { CloudRows() }
             footer
         }
         .onChange(of: hoveredRow != nil || focus != nil) { _, holding in
@@ -253,32 +258,13 @@ struct ServersView: View {
             .transition(.opacity)
         } else {
             HStack(spacing: 8) {
-                Button { setMode(.cleanUp) } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "paintbrush")
-                            .font(.system(size: 11, weight: .medium))
-                        Text(L10n.text("Clean up"))
-                        let count = monitor.suggestedCleanUpCount
-                        if count > 0 {
-                            Text(String(count)).font(Theme.monoCaption).foregroundStyle(Theme.text2)
-                        }
-                    }
+                // Longer languages drop the pause label rather than the Settings button.
+                ViewThatFits(in: .horizontal) {
+                    actions(pauseLabel: true)
+                    actions(pauseLabel: false)
                 }
-                .buttonStyle(PillButtonStyle())
-                .disabled(monitor.servers.isEmpty)
 
-                Button { setMode(.pause) } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "pause.fill")
-                            .font(.system(size: 11, weight: .medium))
-                        Text(L10n.text("Pause multiple"))
-                    }
-                }
-                .buttonStyle(PillButtonStyle())
-                .disabled(pausableServers.isEmpty)
-                .opacity(pausableServers.isEmpty ? 0.5 : 1)
-
-                Spacer()
+                Spacer(minLength: 0)
 
                 Button(action: openSettings) {
                     Image(systemName: "gearshape")
@@ -293,6 +279,50 @@ struct ServersView: View {
             }
             .padding(12)
             .transition(.opacity)
+        }
+    }
+
+    private func actions(pauseLabel: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button { setMode(.cleanUp) } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "paintbrush")
+                        .font(.system(size: 11, weight: .medium))
+                    Text(L10n.text("Clean up")).lineLimit(1)
+                    let count = monitor.suggestedCleanUpCount
+                    if count > 0 {
+                        Text(String(count)).font(Theme.monoCaption).foregroundStyle(Theme.text2)
+                    }
+                }
+            }
+            .buttonStyle(PillButtonStyle())
+            .disabled(monitor.servers.isEmpty)
+
+            Button { setMode(.pause) } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 11, weight: .medium))
+                    if pauseLabel { Text(L10n.text("Pause multiple")).lineLimit(1) }
+                }
+            }
+            .buttonStyle(PillButtonStyle())
+            .disabled(pausableServers.isEmpty)
+            .opacity(pausableServers.isEmpty ? 0.5 : 1)
+            .help(L10n.text("Pause multiple"))
+            .accessibilityLabel(L10n.text("Pause multiple"))
+
+            // Nothing can move until the cloud is set up.
+            if movable.isSetUp || !cloud.handovers.isEmpty {
+                Button(action: openCloud) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "cloud")
+                            .font(.system(size: 11, weight: .medium))
+                        Text(L10n.text("Cloud")).lineLimit(1)
+                    }
+                }
+                .buttonStyle(PillButtonStyle())
+                .help(L10n.text("Move to cloud"))
+            }
         }
     }
 

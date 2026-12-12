@@ -37,10 +37,15 @@ enum StatusItemMenu {
         let cloud = CloudHandoverCenter.shared
         if cloud.phase == .inCloud {
             menu.addItem(ActionItem(L10n.text("Bring Back from the Cloud")) { cloud.bringBack() })
-        } else if CloudHandoverCenter.isEnabled {
-            let handOver = ActionItem(L10n.text("Hand Over to the Cloud Now")) { cloud.handOver(reason: .manual) }
-            handOver.isEnabled = cloud.phase == .idle && !CloudHandoverCenter.candidates().isEmpty
-            menu.addItem(handOver)
+        }
+        if CloudKeychain.has(.claude) {
+            // The Cloud page picks which project goes.
+            let move = ActionItem(L10n.text("Move to Cloud…")) {
+                monitor.pendingRoute = .cloud
+                StatusItemOpener.open()
+            }
+            move.isEnabled = !CloudHandoverCenter.candidates().isEmpty
+            menu.addItem(move)
         }
 
         menu.addItem(.separator())

@@ -3,6 +3,7 @@ import SwiftUI
 enum PopoverRoute: Equatable {
     case servers
     case detail(port: Int)
+    case cloud
 }
 
 struct PopoverRoot: View {
@@ -20,7 +21,8 @@ struct PopoverRoot: View {
                 ServersView(monitor: monitor,
                             startCleaning: startCleaning,
                             openServer: { server in navigate(to: .detail(port: server.port)) },
-                            openSettings: openSettings)
+                            openSettings: openSettings,
+                            openCloud: { navigate(to: .cloud) })
                     .transition(.move(edge: .leading).combined(with: .opacity))
             case .detail(let port):
                 if let server = monitor.server(port: port) {
@@ -30,6 +32,9 @@ struct PopoverRoot: View {
                     // The server went away while we were looking at it.
                     Color.clear.frame(height: 1).onAppear { navigate(to: .servers) }
                 }
+            case .cloud:
+                CloudPage(back: { navigate(to: .servers) })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .frame(width: Theme.popoverWidth)
@@ -42,6 +47,14 @@ struct PopoverRoot: View {
             monitor.start()
             Usage.record(.popover)
             consumePendingRoute()
+        }
+        .task {
+            // Keep the Cloud rows and page current while the popover is open.
+            while !Task.isCancelled {
+                await MovableProjects.shared.refresh()
+                Task { await CloudHandoverCenter.shared.checkProgress(atMostEvery: 20) }
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
         .onChange(of: monitor.pendingRoute) { _, _ in consumePendingRoute() }
     }

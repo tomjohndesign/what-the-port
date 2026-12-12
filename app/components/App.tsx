@@ -31,7 +31,7 @@ import {
 // A working copy of the WhatThePort popover. Scrolling picks the view for each
 // section; clicking around works like the real app until the next section.
 
-type View = { name: 'list' } | { name: 'detail'; port: string } | { name: 'cleanUp' } | { name: 'pauseMany' }
+type View = { name: 'list' } | { name: 'detail'; port: string } | { name: 'cleanUp' } | { name: 'pauseMany' } | { name: 'cloud' }
 
 const SECTION_VIEWS: View[] = [
   { name: 'list' },
@@ -52,6 +52,14 @@ const ramShare = (mb: number) => `${((mb / SYSTEM_MEMORY) * 100).toFixed(1)}%`
 const suggested = (running: string[], paused: string[] = []) =>
   SERVERS.filter((s) => s.cleanUp?.suggested && running.includes(s.port) && !paused.includes(s.port)).map((s) => s.port)
 
+// The Cloud section's sessions, which the Cloud page moves there and back.
+const CLOUD_PROJECTS = ['3000', '6006'].flatMap((port) => {
+  const server = SERVERS.find((s) => s.port === port)
+  return server?.session ? [{ name: port === '3000' ? 'what-the-port' : 'design-system', title: server.session.title }] : []
+})
+
+type CloudPlace = 'cloud' | 'mac' | 'moving' | 'returning'
+
 export function useDemo(section: number) {
   const [running, setRunning] = useState(() => SERVERS.map((s) => s.port))
   const [paused, setPaused] = useState<string[]>([])
@@ -61,6 +69,16 @@ export function useDemo(section: number) {
   const [open, setOpen] = useState(opensPopover(section))
   const [selected, setSelected] = useState(() => suggested(SERVERS.map((s) => s.port)))
   const previous = useRef(section)
+  const [places, setPlaces] = useState<Record<string, CloudPlace>>(() => Object.fromEntries(CLOUD_PROJECTS.map(({ name }) => [name, 'cloud'])))
+  const moves = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => moves.current.forEach(clearTimeout), [])
+
+  // Nothing really moves: each trip is a short wait.
+  const move = useCallback((names: string[], to: 'cloud' | 'mac') => {
+    const set = (place: CloudPlace) => setPlaces((current) => ({ ...current, ...Object.fromEntries(names.map((name) => [name, place])) }))
+    set(to === 'cloud' ? 'moving' : 'returning')
+    moves.current.push(setTimeout(() => set(to), 1400))
+  }, [])
 
   useEffect(() => {
     if (previous.current === section) return
@@ -143,6 +161,8 @@ export function useDemo(section: number) {
     pause,
     resume,
     restartAll,
+    places,
+    move,
   }
 }
 
@@ -173,8 +193,8 @@ function Frame({ children, viewKey }: { children: ReactNode; viewKey: string }) 
 }
 
 // `language` shows the app's own translations, laid out right-to-left for Hebrew.
-// `cloud` shows the Cloud strip above the footer, as the app does while sessions
-// are moving to a cloud computer or working there.
+// `cloud` shows the Cloud button, as the app does once the cloud is set up, and
+// a row for each project there or on its way.
 export type CloudState = 'starting' | 'working'
 
 export function AppPopover({ demo, language = 'en', cloud }: { demo: Demo; language?: AppLanguageCode; cloud?: CloudState }) {
@@ -183,12 +203,15 @@ export function AppPopover({ demo, language = 'en', cloud }: { demo: Demo; langu
   const key =
     view.name === 'detail'
       ? `detail-${view.port}`
-      : demo.running.length
-        ? 'list'
-        : 'empty'
+      : view.name === 'cloud'
+        ? 'cloud'
+        : demo.running.length
+          ? 'list'
+          : 'empty'
 
   let content: ReactNode
   if (view.name === 'detail') content = <DetailView demo={demo} server={demo.running.find((s) => s.port === view.port)!} l={l} />
+  else if (view.name === 'cloud') content = <CloudView demo={demo} />
   else content = <ListView demo={demo} l={l} cloud={cloud} />
 
   return (
@@ -262,26 +285,121 @@ function useFlash() {
   return [flash, trigger] as const
 }
 
-// The app's Cloud strip (CloudViews.swift), with Vercel Sandbox as the provider.
-function CloudStrip({ state }: { state: CloudState }) {
-  const starting = state === 'starting'
+function CloudSpinner({ label }: { label: string }) {
   return (
-    <div className={`${styles.popSection} ${styles.cloudStrip}`}>
+    <span className={styles.cloudGlyph}>
+      <FlickerSpinner grids={LOADING_GRIDS} variant="5x5" size={14} onColor="rgb(235 235 245 / 60%)" offColor="rgb(235 235 245 / 10%)" title={label} />
+    </span>
+  )
+}
+
+// CloudRows in CloudViews.swift: what's in the cloud, below the servers, with
+// Vercel Sandbox as the provider. Nothing shows while nothing is there.
+function CloudRows({ state, demo }: { state: CloudState; demo: Demo }) {
+  const starting = state === 'starting'
+  const rows = CLOUD_PROJECTS.filter(({ name }) => demo.places[name] !== 'mac')
+  const away = rows.filter(({ name }) => demo.places[name] === 'cloud').map(({ name }) => name)
+  if (!starting && !rows.length) return null
+  return (
+    <div className={`${styles.popSection} ${styles.rowList} ${styles.cloudRows}`}>
+      <div className={styles.serverGroup}>
+        <span className={styles.serverGroupTitle}>In the cloud</span>
+        <span className={styles.serverGroupDetail}>Vercel Sandbox</span>
+        {!starting && away.length > 1 && (
+          <button type="button" className={styles.cloudAll} onClick={() => demo.move(away, 'mac')}>
+            Bring all back
+          </button>
+        )}
+      </div>
       {starting ? (
-        <FlickerSpinner grids={LOADING_GRIDS} variant="5x5" size={14} onColor="rgb(235 235 245 / 60%)" offColor="rgb(235 235 245 / 10%)" title="Starting" />
+        <div className={styles.cloudRow}>
+          <CloudSpinner label="Starting" />
+          <span className={styles.cloudRowText}>
+            <span className={styles.popTitle}>Starting Vercel Sandbox…</span>
+            <span className={`${styles.cloudRowDetail} ${styles.t2}`}>{CLOUD_PROJECTS.map(({ name }) => name).sort().join(', ')}</span>
+          </span>
+        </div>
       ) : (
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-          {['.....', '..##.', '.####', '#####', '.....'].flatMap((row, r) =>
-            row.split('').map((dot, c) => <circle key={`${r}${c}`} cx={c * 2.8 + 1.4} cy={r * 2.8 + 1.4} r={0.95} fill="rgb(235 235 245 / 60%)" opacity={dot === '#' ? 1 : 0.14} />),
-          )}
-        </svg>
+        rows.map(({ name, title }) => {
+          const place = demo.places[name]
+          return (
+            <div key={name} className={styles.cloudRow}>
+              <CloudSpinner label="Claude is working" />
+              <span className={styles.cloudRowText}>
+                <span className={`${styles.popTitle} ${styles.ellipsis}`}>{title}</span>
+                <span className={`${styles.cloudRowDetail} ${styles.t2}`}>
+                  {name} · {place === 'cloud' ? '12m' : place === 'returning' ? 'Bringing work back…' : 'Starting Vercel Sandbox…'}
+                </span>
+              </span>
+              {place === 'cloud' && (
+                <button type="button" className={styles.chip} aria-label={`Bring back: ${title}`} onClick={() => demo.move([name], 'mac')}>
+                  Bring back
+                </button>
+              )}
+            </div>
+          )
+        })
       )}
-      <span className={styles.cloudStripText}>
-        <span className={styles.popTitle}>{starting ? 'Starting Vercel Sandbox…' : 'Claude is working in Vercel Sandbox'}</span>
-        <span className={styles.cloudStripDetail}>Sessions: 2 · what-the-port, design-system</span>
-      </span>
-      {!starting && <span className={styles.chip}>Bring back</span>}
     </div>
+  )
+}
+
+// CloudPage in CloudViews.swift.
+function CloudView({ demo }: { demo: Demo }) {
+  const away = CLOUD_PROJECTS.filter(({ name }) => demo.places[name] === 'cloud' || demo.places[name] === 'returning')
+  const here = CLOUD_PROJECTS.filter((project) => !away.includes(project))
+  const sections = [
+    { title: 'In the cloud', all: 'Bring all back', one: 'Bring back', ready: 'cloud', to: 'mac', busy: 'Bringing work back…', projects: away },
+    { title: 'Working on this Mac', all: 'Move all', one: 'Move to cloud', ready: 'mac', to: 'cloud', busy: 'Starting Vercel Sandbox…', projects: here },
+  ] as const
+  return (
+    <>
+      <div className={styles.popHead}>
+        <Header title="Cloud" onBack={() => demo.go({ name: 'list' }, -1)} backLabel="Back" />
+        <div className={styles.popDisplay}>
+          <span className={styles.popBig}>{away.length}</span>
+          <span className={`${styles.popUnit} ${styles.cloudUnit}`}>in the cloud</span>
+          <span className={`${styles.summaryDetail} ${styles.t2}`}>Vercel Sandbox</span>
+        </div>
+      </div>
+      <div className={`${styles.popSection} ${styles.rowList}`}>
+        {sections
+          .filter(({ projects }) => projects.length)
+          .map(({ title, all, one, ready, to, busy, projects }) => {
+            const still = projects.filter(({ name }) => demo.places[name] === ready).map(({ name }) => name)
+            return (
+              <Fragment key={title}>
+                <div className={styles.serverGroup}>
+                  <span className={styles.serverGroupTitle}>{title}</span>
+                  {still.length > 1 && (
+                    <button type="button" className={styles.cloudAll} onClick={() => demo.move(still, to)}>
+                      {all}
+                    </button>
+                  )}
+                </div>
+                {projects.map(({ name, title }) => (
+                  <div key={name} className={styles.cloudRow}>
+                    <CloudSpinner label="Claude is working" />
+                    <span className={styles.cloudRowText}>
+                      <span className={`${styles.popTitle} ${styles.ellipsis}`}>{title}</span>
+                      <span className={`${styles.cloudRowDetail} ${styles.t2}`}>
+                        {name}
+                        {!still.includes(name) ? ` · ${busy}` : ready === 'cloud' ? ' · 12m' : ''}
+                      </span>
+                    </span>
+                    {still.includes(name) && (
+                      <button type="button" className={styles.chip} aria-label={`${one}: ${title}`} onClick={() => demo.move([name], to)}>
+                        {one}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {ready === 'cloud' && <p className={styles.cloudTip}>Bring a session back before you continue it on this Mac.</p>}
+              </Fragment>
+            )
+          })}
+      </div>
+    </>
   )
 }
 
@@ -639,7 +757,7 @@ function ListView({ demo, l, cloud }: { demo: Demo; l: Localizer; cloud?: CloudS
         </div>
       ) : (
         <>
-        {cloud && <CloudStrip state={cloud} />}
+        {cloud && <CloudRows state={cloud} demo={demo} />}
         <div className={`${styles.popSection} ${styles.popFooter}`}>
           <span className={styles.footerActions}>
             <button type="button" className={styles.chip} onClick={() => demo.go({ name: 'cleanUp' }, 1)}>
@@ -661,6 +779,20 @@ function ListView({ demo, l, cloud }: { demo: Demo; l: Localizer; cloud?: CloudS
               <PauseIcon />
               <span className={styles.popTitle}>{l.text('Pause multiple')}</span>
             </button>
+            {cloud && (
+              <button type="button" className={styles.chip} disabled={cloud === 'starting'} title="Move to cloud" onClick={() => demo.go({ name: 'cloud' }, 1)}>
+                <svg width="15" height="11" viewBox="0 0 15 11" aria-hidden>
+                  <path
+                    d="M4 10a3 3 0 0 1-.4-5.97A4 4 0 0 1 11.3 4.6 2.75 2.75 0 0 1 11.2 10Z"
+                    fill="none"
+                    stroke="#F5F5F7"
+                    strokeWidth="1.2"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className={styles.popTitle}>Cloud</span>
+              </button>
+            )}
           </span>
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden>
             <path

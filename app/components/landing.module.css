@@ -2195,15 +2195,8 @@
   }
 }
 
-/* The Cloud strip above the popover's footer (CloudViews.swift) */
-.cloudStrip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-}
-
-.cloudStripText {
+/* Work in the cloud: rows below the servers, and the Cloud page (CloudViews.swift) */
+.cloudRowText {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2212,10 +2205,54 @@
   white-space: nowrap;
 }
 
-.cloudStripDetail {
+.cloudRow .chip {
+  flex-shrink: 0;
+}
+
+/* Lines the titles up with the servers' names above. */
+.cloudRows .cloudGlyph {
+  width: 48px;
+}
+
+.cloudGlyph {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.cloudUnit {
+  font-family: inherit;
+}
+
+.cloudRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 9px 10px;
+}
+
+.cloudRowDetail {
   font-size: 11px;
   line-height: 14px;
-  color: rgb(235 235 245 / 40%);
+}
+
+.serverGroup .cloudAll {
+  margin-inline-start: auto;
+  font-size: 11px;
+  line-height: 14px;
+  color: #ebebf599;
+}
+
+.cloudAll:hover {
+  color: #f5f5f7;
+}
+
+.cloudTip {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 11px;
+  line-height: 14px;
+  color: #ebebf566;
 }
 
 /* A link under section copy is as wide as its label. */

@@ -88,7 +88,7 @@ struct ProjectSnapshot: Codable, Equatable {
         _ = try Git.required(["read-tree", commit], in: root, environment: environment)
         _ = try Git.required(["apply", "--cached", "--binary", "--whitespace=nowarn", patch.path], in: root, environment: environment)
         let newTree = try Git.required(["write-tree"], in: root, environment: environment)
-        let result = try Git.required(["commit-tree", newTree, "-p", commit, "-m", "Work from the cloud while the lid was closed"],
+        let result = try Git.required(["commit-tree", newTree, "-p", commit, "-m", "Work from the cloud"],
                                       in: root, environment: Git.identity)
         var baseName = Self.branchName(base: branch, stamp: stamp)
         // Avoid git ref D/F conflict when a local branch named `wtp` already exists.

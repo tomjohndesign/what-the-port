@@ -166,7 +166,7 @@ struct CloudHandoverTests {
                                             sessions: [(session, "web")]), home: home)
         #expect(setup.status == 0, "\(setup.output)")
         // The real path: the test's temporary folder is under /var, a symlink to /private/var.
-        let project = try #require(realpath(home.appendingPathComponent("whattheport/demo").path, nil).map { pointer in
+        let project = try #require(realpath(home.appendingPathComponent("whattheport/nonexistent-whattheport/projects/demo").path, nil).map { pointer in
             defer { free(pointer) }
             return String(cString: pointer)
         })
@@ -178,8 +178,11 @@ struct CloudHandoverTests {
         #expect(!FileManager.default.fileExists(atPath: inbox.path))
         #expect(!FileManager.default.fileExists(atPath: stale.appendingPathComponent("\(session).jsonl").path))
 
+        // Set up but not started yet counts as working, not as stopped.
+        #expect(bash(CloudScripts.progress(sessions: [session]), home: home).output == "\(session) working\n")
         let run = bash(CloudScripts.run(handover: "rt", session: session, directory: project), home: home)
         #expect(run.status == 0)
+        #expect(bash(CloudScripts.progress(sessions: [session]), home: home).output == "\(session) finished\n")
         #expect(try String(contentsOf: home.appendingPathComponent(".whattheport/\(session).exit"), encoding: .utf8) == "0\n")
         // Token file must be removed immediately once Claude launches, never left on disk during the run.
         #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".whattheport/token-rt-\(session)").path))
@@ -208,6 +211,215 @@ struct CloudHandoverTests {
         #expect(cleanup.status == 0)
         #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/projects/\(folder)/\(session).jsonl").path))
         #expect(!FileManager.default.fileExists(atPath: CloudScripts.outArchive("rt")))
+        // Nor does the log, which repeats the conversation.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: home.appendingPathComponent(".whattheport").path).isEmpty)
+    }
+
+    /// A repository inside another, such as a worktree, moves there second.
+    @Test func aRepositoryInsideAnotherComesHomeOnItsOwn() throws {
+        let outer = try makeRepository()
+        let inner = outer.appendingPathComponent("trees/fix")
+        try FileManager.default.createDirectory(at: inner.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: makeRepository(), to: inner)
+        let home = try temporaryFolder()
+        let bin = home.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try "#!/bin/bash\n".write(to: bin.appendingPathComponent("claude"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("claude").path)
+
+        func move(_ id: String, _ remoteRoot: String, _ snapshot: ProjectSnapshot) throws -> URL {
+            let inbox = URL(fileURLWithPath: CloudScripts.inbox(id))
+            try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+            try snapshot.archive().write(to: inbox.appendingPathComponent("project.tar.gz"))
+            let setup = bash(CloudScripts.setup(handover: id, root: remoteRoot, branch: "main", sessions: []), home: home)
+            #expect(setup.status == 0, "\(setup.output)")
+            return URL(fileURLWithPath: try #require(setup.output.split(separator: "\n").last.map(String.init)))
+        }
+        func bringBack(_ id: String, _ project: URL, _ snapshot: ProjectSnapshot) throws -> ProjectSnapshot.Outcome {
+            let collect = bash(CloudScripts.collect(handover: id, project: project.path, sessions: []), home: home)
+            #expect(collect.status == 0, "\(collect.output)")
+            let archive = URL(fileURLWithPath: CloudScripts.outArchive(id))
+            defer { try? FileManager.default.removeItem(at: archive) }
+            let back = try temporaryFolder()
+            try Tar.extract(Data(contentsOf: archive), into: back)
+            return try snapshot.apply(patch: back.appendingPathComponent("changes.patch"), stamp: id)
+        }
+
+        let outerID = "outer-\(UUID().uuidString)", innerID = "inner-\(UUID().uuidString)"
+        let outerSnapshot = try ProjectSnapshot.take(root: ProjectSnapshot.root(of: outer.path), id: outerID)
+        let innerSnapshot = try ProjectSnapshot.take(root: ProjectSnapshot.root(of: inner.path), id: innerID)
+        let there = try move(outerID, "/nonexistent-whattheport/projects/app", outerSnapshot)
+        try "outer edit\n".write(to: there.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+        let innerThere = try move(innerID, "/nonexistent-whattheport/projects/app/trees/fix", innerSnapshot)
+        #expect(try String(contentsOf: there.appendingPathComponent("app.txt"), encoding: .utf8) == "outer edit\n", "Moving the inner one leaves the outer's work alone")
+        try "inner edit\n".write(to: innerThere.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+
+        #expect(try bringBack(outerID, there, outerSnapshot) == .applied(files: 1))
+        #expect(try String(contentsOf: outer.appendingPathComponent("app.txt"), encoding: .utf8) == "outer edit\n")
+        #expect(try String(contentsOf: inner.appendingPathComponent("app.txt"), encoding: .utf8) == "original\n")
+        #expect(try bringBack(innerID, innerThere, innerSnapshot) == .applied(files: 1))
+        #expect(try String(contentsOf: inner.appendingPathComponent("app.txt"), encoding: .utf8) == "inner edit\n")
+    }
+
+    @Test func readsHowFarClaudeGotInTheCloud() throws {
+        let home = try temporaryFolder()
+        let state = home.appendingPathComponent(".whattheport")
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        func write(_ text: String, _ name: String) throws {
+            try text.write(to: state.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        // Claude still running.
+        let claude = home.appendingPathComponent("claude")
+        try "#!/bin/bash\nsleep 20\n".write(to: claude, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude.path)
+        let process = Process()
+        process.executableURL = claude
+        try process.run()
+        // Another program that got Claude's old process id after a restart.
+        let other = Process()
+        other.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        other.arguments = ["20"]
+        try other.run()
+        defer { process.terminate(); other.terminate() }
+        try write("\(process.processIdentifier)\n", "running.pid")
+        try write("\(other.processIdentifier)\n", "reused.pid")
+        try write("0\n", "done.exit")
+        try write("1\n", "broke.exit")
+        try write("999999\n", "killed.pid")
+
+        let output = bash(CloudScripts.progress(sessions: ["running", "reused", "done", "broke", "killed", "bad;id"]), home: home).output
+        #expect(output == "running working\nreused stopped\ndone finished\nbroke stopped\nkilled stopped\n")
+        // Cleaning up and collecting stop Claude, never whatever has its old process id.
+        #expect(bash(CloudScripts.cleanup(handover: "h", sessions: ["running", "reused"]), home: home).status == 0)
+        process.waitUntilExit()
+        #expect(other.isRunning)
+        #expect(CloudHandoverCenter.endings(in: output) == ["reused": .stopped, "done": .finished, "broke": .stopped, "killed": .stopped])
+    }
+
+    @Test func aProjectNeverReplacesOneAlreadyInTheCloud() {
+        let there = ["/Users/me/code/app/.claude/worktrees/fix"]
+        #expect(CloudHandoverCenter.wouldReplace(there, with: there[0]))
+        // Unpacking the outer repository would empty the folder the worktree is in.
+        #expect(CloudHandoverCenter.wouldReplace(there, with: "/Users/me/code/app"))
+        #expect(!CloudHandoverCenter.wouldReplace(there, with: "/Users/me/code/app2"))
+        #expect(!CloudHandoverCenter.wouldReplace(there, with: "/Users/me/code/app/.claude/worktrees/fix-2"))
+    }
+
+    /// Two projects moved by hand, one at a time, then the lid and a relaunch.
+    @Test @MainActor func movesAndReturnsProjectsOneAtATime() async throws {
+        let cloud = FakeCloud()
+        let dir = try temporaryFolder()
+        let first = try ProjectSnapshot.root(of: makeRepository().path), second = try ProjectSnapshot.root(of: makeRepository().path)
+        let third = try ProjectSnapshot.root(of: makeRepository().path)
+        let transcript = dir.appendingPathComponent("t.jsonl")
+        try "{\"type\":\"user\"}\n".write(to: transcript, atomically: true, encoding: .utf8)
+        final class Mac { var live: [LiveClaudeSession] = []; var announced: [Bool] = []; var lidEnabled = false }
+        let mac = Mac()
+        func session(_ id: String, _ root: String) -> LiveClaudeSession {
+            LiveClaudeSession(pid: 1, sessionID: id, directory: root, busy: true, harness: .conductor, name: id)
+        }
+        mac.live = [session("a", first), session("b", second)]
+        let env = CloudEnvironment(
+            stateURL: dir.appendingPathComponent("state.json"), isEnabled: { mac.lidEnabled }, providerKind: { .vercel },
+            makeProvider: { _ in cloud }, claudeToken: { "token" }, hasClaudeToken: { true }, candidates: { mac.live },
+            transcriptFor: { _, _ in transcript }, terminateLocal: { _ in }, reopen: { _, _, _ in }, playCue: { _ in }, recordUsage: {},
+            announceHandover: { _, _, byHand in mac.announced.append(byHand) }, announceBlocked: { _ in }, announceReturn: { _, _, _ in },
+            retryDelay: { _ in }, shouldReopen: { false }
+        )
+        let center = CloudHandoverCenter(environment: env, observeLid: false)
+
+        // The lid does nothing while it's off in Settings, but the button works.
+        center.handOver(reason: .lidClosing)
+        #expect(!center.isMovingWork)
+        center.handOver(reason: .manual, roots: [first])
+        #expect(center.isMoving(first) && !center.isMoving(second))
+        // Pressed while the first is still moving: it goes next.
+        center.handOver(reason: .manual, roots: [second])
+        #expect(center.isWaitingToMove(second))
+        await center.waitForIdle()
+        #expect(center.handovers.map(\.snapshot.root) == [first, second])
+        #expect(center.handovers.allSatisfy { $0.state == .inCloud && $0.byHand == true })
+        #expect(mac.announced == [true, true])
+        #expect(cloud.stops == 0)
+        #expect(!center.isHandingOver, "Work left in the cloud by hand doesn't hold up an update")
+
+        // A second session in the same project can't move over the first.
+        mac.live = [session("a2", first)]
+        center.handOver(reason: .manual, roots: [first])
+        await center.waitForIdle()
+        #expect(center.handovers.count == 2)
+        #expect(center.problem != nil)
+        center.dismissProblem()
+
+        // Closing the lid takes what's left; opening it brings back only that.
+        mac.lidEnabled = true
+        mac.live = [session("c", third)]
+        center.handOver(reason: .lidClosing)
+        await center.waitForIdle()
+        #expect(center.handovers.map(\.snapshot.root) == [first, second, third])
+        #expect(center.isHandingOver)
+        center.lidOpened()
+        await center.waitForIdle()
+        #expect(center.handovers.map(\.snapshot.root) == [first, second])
+        #expect(cloud.stops == 0, "Two projects are still working on that machine")
+
+        // A relaunch leaves them there too.
+        mac.live = []
+        let relaunched = CloudHandoverCenter(environment: env, observeLid: false)
+        relaunched.lidOpened()
+        #expect(!relaunched.isMovingWork && relaunched.handovers.count == 2)
+
+        // One finishes, then the other: only then does the machine stop, once.
+        cloud.progress = "a finished\nb working\n"
+        await relaunched.checkProgress()
+        #expect(relaunched.handovers.map(\.hasEnded) == [true, false])
+        #expect(cloud.stops == 0)
+        cloud.progress = "b stopped\n"
+        cloud.failsToStop = true
+        await relaunched.checkProgress()
+        #expect(relaunched.handovers.flatMap(\.sessions).map(\.ending) == [.finished, .stopped])
+        #expect(cloud.stops == 0)
+        cloud.failsToStop = false
+        await relaunched.checkProgress()
+        #expect(cloud.stops == 1, "A stop that failed is tried again, or the machine stays billed")
+        await relaunched.checkProgress()
+        #expect(cloud.stops == 1, "Nothing left to ask about")
+        // Quitting before the stop went through mustn't leave it running either.
+        await CloudHandoverCenter(environment: env, observeLid: false).checkProgress()
+        #expect(cloud.stops == 2)
+
+        // Bring back the second, then the first while it's still on its way.
+        let ids = relaunched.handovers.map(\.id)
+        relaunched.bringBack([ids[1]])
+        relaunched.bringBack([ids[0]])
+        #expect(relaunched.isWaitingToReturn(relaunched.handovers[0]))
+        await relaunched.waitForIdle()
+        #expect(relaunched.handovers.isEmpty && relaunched.phase == .idle)
+    }
+
+    @Test @MainActor func theLidTakesTheRestWhileAChosenProjectIsMoving() async throws {
+        let cloud = FakeCloud()
+        let dir = try temporaryFolder()
+        let first = try ProjectSnapshot.root(of: makeRepository().path), second = try ProjectSnapshot.root(of: makeRepository().path)
+        let transcript = dir.appendingPathComponent("t.jsonl")
+        try "{}\n".write(to: transcript, atomically: true, encoding: .utf8)
+        let live = [("a", first), ("b", second)].map { LiveClaudeSession(pid: 1, sessionID: $0.0, directory: $0.1, busy: true, harness: .conductor, name: nil) }
+        let center = CloudHandoverCenter(environment: CloudEnvironment(
+            stateURL: dir.appendingPathComponent("state.json"), isEnabled: { true }, providerKind: { .vercel },
+            makeProvider: { _ in cloud }, claudeToken: { "token" }, hasClaudeToken: { true }, candidates: { live },
+            transcriptFor: { _, _ in transcript }, terminateLocal: { _ in }, reopen: { _, _, _ in }, playCue: { _ in }, recordUsage: {},
+            announceHandover: { _, _, _ in }, announceBlocked: { _ in }, announceReturn: { _, _, _ in },
+            retryDelay: { _ in }, shouldReopen: { false }), observeLid: false)
+        center.handOver(reason: .manual, roots: [first])
+        var slept = false
+        center.handOver(reason: .sleeping) {
+            // macOS may sleep only once both are there.
+            #expect(center.handovers.filter { $0.state == .inCloud }.count == 2)
+            slept = true
+        }
+        await center.waitForIdle()
+        #expect(slept)
+        #expect(center.handovers.map(\.returnsWithLid) == [false, true])
     }
 
     @Test func cloudScriptsQuoteSubpathWithShellMetacharactersAndEnforceGuardrails() {
@@ -303,7 +515,7 @@ struct CloudHandoverTests {
             reopen: { id, _, _ in reopenedIDs.append(id) },
             playCue: { _ in },
             recordUsage: {},
-            announceHandover: { _, _ in },
+            announceHandover: { _, _, _ in },
             announceBlocked: { _ in },
             announceReturn: { _, _, _ in },
             retryDelay: { _ in },
@@ -368,6 +580,47 @@ struct CloudHandoverTests {
     }
 
     // MARK: - Helpers
+
+    /// A cloud computer where every command works.
+    private final class FakeCloud: CloudProvider, @unchecked Sendable {
+        let kind = CloudProviderKind.vercel
+        private let lock = NSLock()
+        private var stopCount = 0
+        private var progressText = ""
+        private var stopFails = false
+        var stops: Int { lock.withLock { stopCount } }
+        var failsToStop: Bool {
+            get { lock.withLock { stopFails } }
+            set { lock.withLock { stopFails = newValue } }
+        }
+        var progress: String {
+            get { lock.withLock { progressText } }
+            set { lock.withLock { progressText = newValue } }
+        }
+
+        func verify() async throws {}
+        func wake(existing: CloudMachine?, name: String, allowCreate: Bool) async throws -> CloudMachine {
+            existing ?? CloudMachine(provider: .vercel, id: "vm-1")
+        }
+        func run(_ script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
+            let output = script.contains("state()") ? progress : "/remote/repo\n"
+            return CloudCommandResult(exitCode: 0, stdout: output, output: output)
+        }
+        func start(_ script: String, on machine: CloudMachine) async throws -> String { "1" }
+        func isRunning(_ handle: String, on machine: CloudMachine) async throws -> Bool { false }
+        func upload(archive: Data, into directory: String, on machine: CloudMachine) async throws {}
+        func download(_ path: String, from machine: CloudMachine) async throws -> Data {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wtp-fake-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try Data().write(to: folder.appendingPathComponent("changes.patch"))
+            return try Tar.create(from: folder)
+        }
+        func stop(_ machine: CloudMachine) async throws {
+            if failsToStop { throw CloudError.commandFailed("offline") }
+            lock.withLock { stopCount += 1 }
+        }
+    }
 
     private func temporaryFolder() throws -> URL {
         let url = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath()
