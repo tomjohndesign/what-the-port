@@ -141,7 +141,6 @@ struct CloudHandoverTests {
         let transcript = "{\"type\":\"user\"}\n"
         try transcript.write(to: inbox.appendingPathComponent("claude/\(session).jsonl"), atomically: true, encoding: .utf8)
         try "x".write(to: inbox.appendingPathComponent("claude/\(session)/subagents/a.jsonl"), atomically: true, encoding: .utf8)
-        try "token-value".write(to: inbox.appendingPathComponent("token"), atomically: true, encoding: .utf8)
 
         // A stand-in Claude Code that checks its token, edits a file and adds a turn.
         let bin = home.appendingPathComponent(".local/bin")
@@ -178,6 +177,19 @@ struct CloudHandoverTests {
         #expect(!FileManager.default.fileExists(atPath: inbox.path))
         #expect(!FileManager.default.fileExists(atPath: stale.appendingPathComponent("\(session).jsonl").path))
 
+        // Once Claude stops on the Mac: what changed since, and the token.
+        try "still going on the Mac\n".write(to: repo.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+        let final = try ProjectSnapshot.take(root: root, id: "rt")
+        let moreTurns = "{\"type\":\"user\",\"n\":2}\n"
+        try FileManager.default.createDirectory(at: inbox.appendingPathComponent("claude"), withIntermediateDirectories: true)
+        try final.changes(since: snapshot).write(to: inbox.appendingPathComponent("changes.patch"))
+        try moreTurns.write(to: inbox.appendingPathComponent("claude/\(session).tail"), atomically: true, encoding: .utf8)
+        try "token-value".write(to: inbox.appendingPathComponent("token"), atomically: true, encoding: .utf8)
+        let finish = bash(CloudScripts.finish(handover: "rt", project: project, sessions: [session]), home: home)
+        #expect(finish.status == 0, "\(finish.output)")
+        #expect(!FileManager.default.fileExists(atPath: inbox.path))
+        #expect(try String(contentsOfFile: project + "/web/index.html", encoding: .utf8) == "still going on the Mac\n")
+
         let run = bash(CloudScripts.run(handover: "rt", session: session, directory: project), home: home)
         #expect(run.status == 0)
         #expect(try String(contentsOf: home.appendingPathComponent(".whattheport/\(session).exit"), encoding: .utf8) == "0\n")
@@ -195,13 +207,16 @@ struct CloudHandoverTests {
         // Home again.
         let back = try temporaryFolder()
         try Tar.extract(archive, into: back)
-        #expect(try snapshot.apply(patch: back.appendingPathComponent("changes.patch"), stamp: "s") == .applied(files: 1))
+        // Claude ended its turn on its own, so it's asked what it did.
+        #expect(try String(contentsOf: back.appendingPathComponent("claude/\(session).state"), encoding: .utf8) == "finished\n")
+        #expect(try final.apply(patch: back.appendingPathComponent("changes.patch"), stamp: "s") == .applied(files: 1))
         #expect(try String(contentsOf: repo.deletingLastPathComponent().appendingPathComponent("app.txt"), encoding: .utf8) == "edited in the cloud\n")
         let local = try temporaryFolder().appendingPathComponent("\(session).jsonl")
-        try transcript.write(to: local, atomically: true, encoding: .utf8)
+        let sent = transcript + moreTurns
+        try sent.write(to: local, atomically: true, encoding: .utf8)
         try TranscriptMerge.merge(cloud: Data(contentsOf: back.appendingPathComponent("claude/\(session).jsonl")),
-                                  originalBytes: transcript.utf8.count, into: local)
-        #expect(try String(contentsOf: local, encoding: .utf8) == transcript + "{\"type\":\"assistant\"}\n")
+                                  originalBytes: sent.utf8.count, into: local)
+        #expect(try String(contentsOf: local, encoding: .utf8) == sent + "{\"type\":\"assistant\"}\n")
 
         // Cleanup wipes the remote transcript and staging archive once Mac confirms receipt.
         let cleanup = bash(CloudScripts.cleanup(handover: "rt", sessions: [session]), home: home)
@@ -296,16 +311,18 @@ struct CloudHandoverTests {
             providerKind: { .vercel },
             makeProvider: { _ in fake },
             claudeToken: { "sk-ant-oat01-123456789012345678901234567890" },
-            hasClaudeToken: { true },
+            tokenProblem: { nil },
             candidates: { [LiveClaudeSession(pid: 999, sessionID: "s1", directory: repo.path, busy: true, harness: .terminal, name: "Work")] },
             transcriptFor: { _, _ in transcript },
             terminateLocal: { terminatedPids += $0 },
-            reopen: { id, _, _ in reopenedIDs.append(id) },
+            reopen: { id, _, _, _ in reopenedIDs.append(id) },
             playCue: { _ in },
             recordUsage: {},
             announceHandover: { _, _ in },
             announceBlocked: { _ in },
-            announceReturn: { _, _, _ in },
+            announceNote: { _ in },
+            announceReturnFailed: { _, _ in },
+            rejectToken: {},
             retryDelay: { _ in },
             shouldReopen: { false }
         )
@@ -367,9 +384,64 @@ struct CloudHandoverTests {
         #expect(snap2.cleanupRan && snap2.stopCount == 1)
     }
 
+    /// A Claude still working when the lid opens is stopped and marked so,
+    /// and one that failed isn't taken for finished.
+    @Test func collectTellsWorkingFromFinished() throws {
+        let home = try temporaryFolder()
+        let project = try temporaryFolder()
+        _ = Git.run(["init", "-q"], in: project.path)
+        _ = Git.run(["commit", "-q", "--allow-empty", "-m", "base"], in: project.path, environment: Git.identity)
+        _ = Git.run(["tag", "whattheport-base"], in: project.path)
+        let state = home.appendingPathComponent(".whattheport")
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try sleeper.run()
+        defer { if sleeper.isRunning { sleeper.terminate() } }
+        try "\(sleeper.processIdentifier)\n".write(to: state.appendingPathComponent("busy.pid"), atomically: true, encoding: .utf8)
+        try "1\n".write(to: state.appendingPathComponent("failed.exit"), atomically: true, encoding: .utf8)
+
+        let collect = bash(CloudScripts.collect(handover: "st", project: project.path, sessions: ["busy", "failed", "never"]), home: home)
+        #expect(collect.status == 0, "\(collect.output)")
+        let archive = try Data(contentsOf: URL(fileURLWithPath: CloudScripts.outArchive("st")))
+        try? FileManager.default.removeItem(atPath: CloudScripts.outArchive("st"))
+        let back = try temporaryFolder()
+        try Tar.extract(archive, into: back)
+        #expect(try String(contentsOf: back.appendingPathComponent("claude/busy.state"), encoding: .utf8) == "working\n")
+        #expect(try String(contentsOf: back.appendingPathComponent("claude/failed.state"), encoding: .utf8) == "stopped\n")
+        #expect(try String(contentsOf: back.appendingPathComponent("claude/never.state"), encoding: .utf8) == "unstarted\n")
+        sleeper.waitUntilExit()
+        #expect(sleeper.terminationReason == .uncaughtSignal)
+    }
+
+    /// The lid opened before Claude got going there: it must not start once
+    /// its conversation has been collected.
+    @Test func collectingFirstStopsALateStart() throws {
+        let home = try temporaryFolder()
+        let bin = home.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try "#!/bin/bash\ntouch \"$HOME/started\"\n".write(to: bin.appendingPathComponent("claude"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("claude").path)
+        let late = bash(CloudScripts.run(handover: "late", session: "s", directory: home.path), home: home)
+        #expect(late.status == 1)
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent("started").path))
+    }
+
+    @Test func returnPromptCarriesOnOrAsksForAnUpdate() {
+        let working = CloudScripts.returnPrompt(state: .working, outcome: .applied(files: 2))
+        #expect(working.contains("Carry on with the task here"))
+        #expect(working.contains("uncommitted changes"))
+        let finished = CloudScripts.returnPrompt(state: .finished, outcome: .branch(name: "wtp/cloud-main-20261204-0900", files: 1))
+        #expect(finished.contains("tell me what you did"))
+        #expect(finished.contains("wtp/cloud-main-20261204-0900"))
+        #expect(!finished.contains("Carry on"))
+        #expect(CloudScripts.returnPrompt(state: .stopped, outcome: .unchanged).contains("No files changed"))
+    }
+
     // MARK: - Helpers
 
-    private func temporaryFolder() throws -> URL {
+    func temporaryFolder() throws -> URL {
         let url = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath()
             .appendingPathComponent("wtp-cloud-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -378,7 +450,7 @@ struct CloudHandoverTests {
 
     /// A repository on `main` with app.txt committed and .env ignored. Returns
     /// the repository, or `subfolder` inside it.
-    private func makeRepository(subfolder: String? = nil) throws -> URL {
+    func makeRepository(subfolder: String? = nil) throws -> URL {
         let repo = try temporaryFolder()
         _ = Git.run(["init", "-q", "-b", "main"], in: repo.path)
         try "original\n".write(to: repo.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
@@ -407,7 +479,7 @@ struct CloudHandoverTests {
         return patch
     }
 
-    private func bash(_ script: String, home: URL) -> (status: Int32, output: String) {
+    func bash(_ script: String, home: URL) -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
         // Refuse sudo, like a cloud computer that doesn't allow it.

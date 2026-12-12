@@ -55,7 +55,11 @@ enum CloudKeychain {
     }
 
     /// Checks whether an item exists without decrypting its secret into memory.
-    static func has(_ item: Item) -> Bool {
+    static func has(_ item: Item) -> Bool { savedAt(item) != nil }
+
+    /// When an item was last saved, or nil when there isn't one, without
+    /// decrypting its secret into memory.
+    static func savedAt(_ item: Item) -> Date? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -64,6 +68,7 @@ enum CloudKeychain {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var result: AnyObject?
-        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return (result as? [String: Any])?[kSecAttrModificationDate as String] as? Date ?? .distantPast
     }
 }

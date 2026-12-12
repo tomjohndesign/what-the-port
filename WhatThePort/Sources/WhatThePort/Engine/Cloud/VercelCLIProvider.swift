@@ -54,6 +54,11 @@ struct VercelCLIProvider: CloudProvider {
     }
 
     func upload(archive: Data, into directory: String, on machine: CloudMachine) async throws {
+        let unpack = try await upload(archive: archive, into: directory, then: "true", on: machine, timeout: 300)
+        guard unpack.succeeded else { throw CloudError.commandFailed(unpack.output) }
+    }
+
+    func upload(archive: Data, into directory: String, then script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
         let local = FileManager.default.temporaryDirectory.appendingPathComponent("whattheport-upload-\(UUID().uuidString).tgz")
         try archive.write(to: local)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: local.path)
@@ -61,12 +66,13 @@ struct VercelCLIProvider: CloudProvider {
         let staging = "/tmp/whattheport-\(UUID().uuidString.prefix(8)).tgz"
         let copied = try await cli.run(["sandbox", "copy", local.path, "\(machine.id):\(staging)"], timeout: 600)
         guard copied.status == 0 else { throw CloudError.commandFailed(VercelCLI.withoutChatter(copied.stderr)) }
-        let unpackScript = """
-        trap 'rm -f \(Shell.quote(staging))' EXIT
-        mkdir -p \(Shell.quote(directory)) && tar -xzf \(Shell.quote(staging)) -C \(Shell.quote(directory))
-        """
-        let unpack = try await run(unpackScript, on: machine, timeout: 300)
-        guard unpack.succeeded else { throw CloudError.commandFailed(unpack.output) }
+        // Deleted before `script` runs, whether or not it unpacked.
+        return try await run("""
+        mkdir -p \(Shell.quote(directory)) && tar -xzf \(Shell.quote(staging)) -C \(Shell.quote(directory)); UNPACKED=$?
+        rm -f \(Shell.quote(staging))
+        [ $UNPACKED = 0 ] || exit $UNPACKED
+        \(script)
+        """, on: machine, timeout: timeout)
     }
 
     func download(_ path: String, from machine: CloudMachine) async throws -> Data {

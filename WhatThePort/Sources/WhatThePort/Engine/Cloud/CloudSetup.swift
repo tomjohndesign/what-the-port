@@ -36,7 +36,7 @@ enum CloudSetup {
         return (try? await cli.signedInUser()).flatMap { $0 }.map(VercelCLI.signedIn) ?? .signedOut
     }
 
-    static func steps(provider: CloudProviderKind, vercelCLI: VercelCLI, hasProviderKey: Bool, hasClaudeToken: Bool,
+    static func steps(provider: CloudProviderKind, vercelCLI: VercelCLI, hasProviderKey: Bool, claudeToken: ClaudeToken.State,
                       closingAngle: Int?, hasExternalDisplay: Bool) -> [CloudSetupStep] {
         var steps: [CloudSetupStep] = []
         switch provider {
@@ -61,10 +61,15 @@ enum CloudSetup {
                                detail: hasProviderKey ? L10n.text("Saved in the Keychain") : L10n.text("Add it under Provider below."),
                                state: hasProviderKey ? .ready : .needed))
         }
-        steps.append(.init(id: "claude", title: L10n.text("Claude Code token"),
-                           detail: hasClaudeToken ? L10n.text("Saved in the Keychain")
-                                                  : L10n.text("Lets Claude use your subscription in the cloud. Get token signs you in from a terminal."),
-                           state: hasClaudeToken ? .ready : .needed, action: hasClaudeToken ? nil : .getClaudeToken))
+        let tokenDetail: String
+        switch claudeToken {
+        case .ready: tokenDetail = L10n.text("Saved in the Keychain")
+        case .missing: tokenDetail = L10n.text("Lets Claude use your subscription in the cloud. Get token signs you in from a terminal.")
+        case .damaged: tokenDetail = L10n.text("The saved token is incomplete. Get token makes a new one.")
+        case .rejected: tokenDetail = L10n.text("Claude Code didn't accept the saved token. Get token makes a new one.")
+        }
+        steps.append(.init(id: "claude", title: L10n.text("Claude Code token"), detail: tokenDetail,
+                           state: claudeToken == .ready ? .ready : .needed, action: claudeToken == .ready ? nil : .getClaudeToken))
         if hasExternalDisplay {
             steps.append(.init(id: "lid", title: L10n.text("Lid"),
                                detail: L10n.text("An external display keeps the Mac awake with the lid shut, so nothing moves while one is attached."),
@@ -105,7 +110,9 @@ enum CloudSetup {
             // browser. It runs inside `script`, which gives it a terminal and
             // keeps a private copy of what it prints, so the token can be
             // picked out and handed to the app with nothing to copy or paste.
-            // A wide terminal keeps the token on one line.
+            // A wide terminal keeps the token on one line. Lines are joined
+            // only when it wrapped anyway, as joining could add the next
+            // line's first word to the end of a whole token.
             body = """
             if ! command -v claude >/dev/null; then echo "Claude Code isn't installed. See https://claude.com/claude-code, then click Get token again."; exit 1; fi
             echo "WhatThePort needs a Claude Code token so Claude can keep working in the cloud."
@@ -117,7 +124,8 @@ enum CloudSetup {
             stty cols 1000 </dev/tty 2>/dev/null
             script -q "$log" claude setup-token
             [ -n "$columns" ] && stty cols "$columns" </dev/tty 2>/dev/null
-            token=$(tr -d '\\r\\n' < "$log" | grep -ao 'sk-ant-oat[0-9A-Za-z_-]*' | tail -1)
+            token=$(tr -d '\\r' < "$log" | grep -ao 'sk-ant-oat[0-9A-Za-z_-]*' | tail -1)
+            [ ${#token} -lt 100 ] && token=$(tr -d '\\r\\n' < "$log" | grep -ao 'sk-ant-oat[0-9A-Za-z_-]*' | tail -1)
             rm -f "$log"
             echo
             if [ -n "$token" ] && printf %s "$token" | \(app) --save-claude-token; then

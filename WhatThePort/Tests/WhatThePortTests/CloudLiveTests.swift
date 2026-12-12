@@ -3,100 +3,144 @@ import Testing
 @testable import WhatThePort
 
 /// A whole hand-over against a real Vercel Sandbox through the Vercel CLI,
-/// minus Claude itself (that needs a `claude setup-token` token): a script
-/// stands in for it. Runs only with `WTP_LIVE_VERCEL=1`, costs a few cents,
-/// and removes its sandbox at the end.
+/// driven by the app's own engine, minus Claude itself (that needs a
+/// `claude setup-token` token): a script stands in for it. Runs only with
+/// `WTP_LIVE_VERCEL=1`, costs a few cents, and removes its sandbox at the end.
 struct CloudLiveTests {
     static let enabled = ProcessInfo.processInfo.environment["WTP_LIVE_VERCEL"] == "1"
+    static let session = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
-    @Test(.enabled(if: enabled)) func handsOverAndBackThroughTheVercelCLI() async throws {
+    /// The app's provider with a sandbox of its own, so a test never touches
+    /// the one real hand-overs use, and the time each step took.
+    private final class LiveSandbox: CloudProvider, @unchecked Sendable {
+        let kind = CloudProviderKind.vercel
+        let name: String
+        private let provider: VercelCLIProvider
+        private let claude: String
+        var afterSetup: @Sendable () async -> Void = {}
+
+        init(cli: VercelCLI, claude: String) {
+            provider = VercelCLIProvider(cli: cli)
+            name = "whattheport-livetest-\(UUID().uuidString.prefix(6).lowercased())"
+            self.claude = claude
+        }
+
+        private func timed<T>(_ step: String, _ body: () async throws -> T) async throws -> T {
+            let start = Date()
+            defer { print(String(format: "  %@: %.1fs", step, Date().timeIntervalSince(start))) }
+            return try await body()
+        }
+
+        func verify() async throws { try await provider.verify() }
+        func wake(existing: CloudMachine?, name _: String, allowCreate: Bool) async throws -> CloudMachine {
+            let machine = try await timed("wake") { try await provider.wake(existing: existing, name: name, allowCreate: allowCreate) }
+            if existing == nil {
+                let installed = try await provider.run("mkdir -p $HOME/.local/bin && printf %s \(Shell.quote(claude)) > $HOME/.local/bin/claude && chmod +x $HOME/.local/bin/claude",
+                                                       on: machine, timeout: 60)
+                #expect(installed.succeeded, "\(installed.output)")
+            }
+            return machine
+        }
+        func run(_ script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
+            try await timed(script.contains("git diff --cached") ? "collect" : "command") { try await provider.run(script, on: machine, timeout: timeout) }
+        }
+        func start(_ script: String, on machine: CloudMachine) async throws -> String { try await timed("start Claude") { try await provider.start(script, on: machine) } }
+        func isRunning(_ handle: String, on machine: CloudMachine) async throws -> Bool { try await provider.isRunning(handle, on: machine) }
+        func upload(archive: Data, into directory: String, on machine: CloudMachine) async throws {
+            try await timed("upload \(archive.count / 1024) KB") { try await provider.upload(archive: archive, into: directory, on: machine) }
+        }
+        func upload(archive: Data, into directory: String, then script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
+            let isSetup = script.contains("git init -q")
+            let result = try await timed("upload \(archive.count / 1024) KB + \(isSetup ? "setup" : "finish")") {
+                try await provider.upload(archive: archive, into: directory, then: script, on: machine, timeout: timeout)
+            }
+            if isSetup { await afterSetup() }
+            return result
+        }
+        func download(_ path: String, from machine: CloudMachine) async throws -> Data { try await timed("download") { try await provider.download(path, from: machine) } }
+        func stop(_ machine: CloudMachine) async throws { try await timed("stop") { try await provider.stop(machine) } }
+    }
+
+    @Test(.enabled(if: enabled)) @MainActor func handsOverAndBackThroughTheVercelCLI() async throws {
         let cli = try #require(VercelCLI.find(), "Vercel CLI not found")
-        let provider = VercelCLIProvider(cli: cli)
-        try await provider.verify()
-        let name = "whattheport-livetest-\(UUID().uuidString.prefix(6).lowercased())"
-        defer { _ = try? cliRemove(cli, name) }
-
-        // Mac side: a repository with a change in progress and a conversation.
-        let repo = try temporaryRepository()
-        try "work in progress\n".write(to: repo.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
-        let root = try ProjectSnapshot.root(of: repo.path)
-        let snapshot = try ProjectSnapshot.take(root: root, id: "live")
-        let session = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-        let transcript = "{\"type\":\"user\"}\n"
-
-        let staging = try temporaryFolder()
-        try FileManager.default.createDirectory(at: staging.appendingPathComponent("claude"), withIntermediateDirectories: true)
-        try snapshot.archive().write(to: staging.appendingPathComponent("project.tar.gz"))
-        try transcript.write(to: staging.appendingPathComponent("claude/\(session).jsonl"), atomically: true, encoding: .utf8)
-        try "not-a-real-token".write(to: staging.appendingPathComponent("token"), atomically: true, encoding: .utf8)
-        let bundle = try Tar.create(from: staging)
-
-        // Going out.
-        var clock = Date()
-        let machine = try await provider.wake(existing: nil, name: name)
-        print("wake (create): \(Date().timeIntervalSince(clock))s")
-        clock = Date()
-        try await provider.upload(archive: bundle, into: CloudScripts.inbox("live"), on: machine)
-        let setup = try await provider.run(CloudScripts.setup(handover: "live", root: root, branch: snapshot.branch,
-                                                              sessions: [(session, "")]), on: machine, timeout: 300)
-        print("upload + setup: \(Date().timeIntervalSince(clock))s")
-        #expect(setup.succeeded, "\(setup.output)")
-        let remoteRoot = try #require(setup.stdout.split(separator: "\n").last.map(String.init))
-        #expect(remoteRoot == root, "sudo lets the project keep the Mac's path")
-
-        // A stand-in `claude`, ahead of the real one on PATH: it does its edits,
-        // adds a turn, then keeps "working" until collect stops it.
-        let fake = """
+        let session = Self.session
+        // It does its edits, adds a turn, then keeps "working" until collect stops it.
+        let cloud = LiveSandbox(cli: cli, claude: """
         #!/bin/bash
         [ "$CLAUDE_CODE_OAUTH_TOKEN" = not-a-real-token ] || exit 9
-        echo "edited in the Vercel sandbox" > app.txt
+        echo "edited in the Vercel sandbox" >> app.txt
         echo "new" > cloud.txt
         T=$(find "$HOME/.claude/projects" -name '\(session).jsonl' -print -quit)
-        echo '{"type":"assistant"}' >> "$T"
-        trap 'echo interrupted >> "$T.signal"; exit 130' INT
+        echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Added cloud.txt."}]}}' >> "$T"
+        trap 'echo interrupted > "$HOME/signal"; exit 130' INT
         sleep 600 & wait
-        """
-        let installed = try await provider.run("mkdir -p $HOME/.local/bin && printf %s \(Shell.quote(fake)) > $HOME/.local/bin/claude && chmod +x $HOME/.local/bin/claude",
-                                               on: machine, timeout: 60)
-        #expect(installed.succeeded, "\(installed.output)")
-        let handle = try await provider.start(CloudScripts.run(handover: "live", session: session, directory: remoteRoot), on: machine)
+        """)
+        try await cloud.verify()
+        defer { _ = try? cliRemove(cli, cloud.name) }
+
+        // Mac side: a repository with a change in progress, 10 MB that doesn't compress, and a conversation.
+        let repo = try temporaryRepository()
+        try "work in progress\n".write(to: repo.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+        var noise = Data(count: 10 * 1024 * 1024)
+        noise.withUnsafeMutableBytes { arc4random_buf($0.baseAddress, $0.count) }
+        try noise.write(to: repo.appendingPathComponent("image.bin"))
+        let folder = try temporaryFolder()
+        let transcript = folder.appendingPathComponent("\(session).jsonl")
+        try "{\"type\":\"user\"}\n".write(to: transcript, atomically: true, encoding: .utf8)
+        cloud.afterSetup = {
+            // Claude carries on here while the project copies.
+            try? "more work\n".write(to: repo.appendingPathComponent("app.txt"), atomically: true, encoding: .utf8)
+        }
+
+        var stoppedAt: Date?
+        var notes: [CloudNote] = []
+        var problems: [String] = []
+        let center = CloudHandoverCenter(environment: CloudEnvironment(
+            stateURL: folder.appendingPathComponent("state.json"), isEnabled: { true }, providerKind: { .vercel }, makeProvider: { _ in cloud },
+            claudeToken: { "not-a-real-token" }, tokenProblem: { nil },
+            candidates: { [LiveClaudeSession(pid: 999, sessionID: session, directory: repo.path, busy: true, harness: .conductor, name: "x")] },
+            transcriptFor: { _, _ in transcript }, terminateLocal: { _ in stoppedAt = Date() }, reopen: { _, _, _, _ in },
+            playCue: { _ in }, recordUsage: {}, announceHandover: { _, _ in }, announceBlocked: { problems.append($0) },
+            announceNote: { notes.append($0) }, announceReturnFailed: { problems.append($1) }, rejectToken: {},
+            retryDelay: { try? await Task.sleep(for: .seconds($0)) }, shouldReopen: { true }
+        ), observeLid: false)
+
+        print("Lid closes")
+        var clock = Date()
+        center.handOver(reason: .lidClosing)
+        await center.waitForIdle()
+        print(String(format: "  total %.1fs", Date().timeIntervalSince(clock)))
+        let switchOver = try #require(stoppedAt, "\(problems)").distance(to: Date())
+        // Not checked: it depends on the network and how busy the Mac is. `switchOverTime` should cover a usual run.
+        print(String(format: "  Claude stopped for %.1fs", switchOver))
+        let handover = try #require(center.handovers.first, "\(problems) \(notes)")
+        #expect(handover.remoteRoot == handover.snapshot.root, "sudo lets the project keep the Mac's path")
+        let machine = try #require(handover.machine)
+        let handle = try #require(handover.sessions.first?.handle)
         try await Task.sleep(for: .seconds(5))
-        #expect(try await provider.isRunning(handle, on: machine), "Claude keeps working after the exec that started it")
+        #expect(try await cloud.isRunning(handle, on: machine), "Claude keeps working after the exec that started it")
 
-        // Lid opens while Claude is still working.
+        print("Lid opens")
         clock = Date()
-        let awake = machine
-        let collect = try await provider.run(CloudScripts.collect(handover: "live", project: remoteRoot, sessions: [session]),
-                                             on: awake, timeout: 300)
-        #expect(collect.succeeded, "\(collect.output)")
-        #expect(try await !provider.isRunning(handle, on: machine), "collect stopped Claude")
-        let interrupted = try await provider.run("cat $HOME/.whattheport/\(session).exit; ls /tmp/*.signal $HOME/.claude/projects/*/*.signal 2>/dev/null | wc -l",
-                                                 on: machine, timeout: 30)
-        print("after collect: \(interrupted.stdout.replacingOccurrences(of: "\n", with: " "))")
-        // 130: stopped by Ctrl-C, which Claude handles by closing its turn. 137 would mean it had to be killed.
-        #expect(interrupted.stdout.split(separator: "\n").map(String.init) == ["130", "1"])
-        let archive = try await provider.download(CloudScripts.outArchive("live"), from: awake)
-        print("collect + download: \(Date().timeIntervalSince(clock))s, \(archive.count) bytes")
-
-        let back = try temporaryFolder()
-        try Tar.extract(archive, into: back)
-        #expect(try snapshot.apply(patch: back.appendingPathComponent("changes.patch"), stamp: "live") == .applied(files: 2))
-        #expect(try String(contentsOf: repo.appendingPathComponent("app.txt"), encoding: .utf8) == "edited in the Vercel sandbox\n")
+        center.bringBack()
+        await center.waitForIdle()
+        print(String(format: "  total %.1fs", Date().timeIntervalSince(clock)))
+        #expect(problems.isEmpty, "\(problems)")
+        #expect(try String(contentsOf: repo.appendingPathComponent("app.txt"), encoding: .utf8) == "more work\nedited in the Vercel sandbox\n")
         #expect(try String(contentsOf: repo.appendingPathComponent("cloud.txt"), encoding: .utf8) == "new\n")
-        let cloudTranscript = try String(contentsOf: back.appendingPathComponent("claude/\(session).jsonl"), encoding: .utf8)
-        #expect(cloudTranscript == transcript + "{\"type\":\"assistant\"}\n")
+        #expect(try String(contentsOf: transcript, encoding: .utf8).split(separator: "\n").count == 2)
+        let note = try #require(notes.first)
+        #expect(note.kind == .returned && note.message == "Added cloud.txt.")
+        #expect(note.prompt.contains("Carry on"), "It was still working, so it's told to carry on")
 
-        // Lid closed again later: stop, then a command wakes it with its files.
-        try await provider.stop(awake)
-        clock = Date()
-        _ = try await provider.wake(existing: machine, name: name)
-        print("wake (resume): \(Date().timeIntervalSince(clock))s")
-
-        // The token and the cloud's copy of the conversation are gone.
-        let leftovers = try await provider.run("ls $HOME/.whattheport/token-live 2>/dev/null; find $HOME/.claude/projects -name '\(session).jsonl'",
-                                               on: awake, timeout: 60)
-        #expect(leftovers.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        try await provider.stop(awake)
+        // Lid closed again later: a command wakes it with its files. Claude was
+        // stopped by Ctrl-C, which it handles by closing its turn, and the token
+        // and the cloud's copy of the conversation are gone.
+        print("Afterwards")
+        _ = try await cloud.wake(existing: machine, name: "", allowCreate: false)
+        let left = try await cloud.run("cat $HOME/signal; ls $HOME/.whattheport | grep token; find $HOME/.claude/projects -name '\(session).jsonl'", on: machine, timeout: 60)
+        #expect(left.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "interrupted")
+        try await cloud.stop(machine)
     }
 
     private func cliRemove(_ cli: VercelCLI, _ name: String) throws {

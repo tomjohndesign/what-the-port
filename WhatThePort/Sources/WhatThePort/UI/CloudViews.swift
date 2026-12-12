@@ -7,7 +7,8 @@ extension DotGlyph {
 // MARK: - Popover
 
 /// Above the popover's footer while sessions are leaving, working in the
-/// cloud or coming back. Hidden otherwise.
+/// cloud or coming back, then one card for each that came back or couldn't
+/// move until you open or dismiss it. Hidden otherwise.
 struct CloudStrip: View {
     @ObservedObject var center: CloudHandoverCenter = .shared
 
@@ -37,7 +38,35 @@ struct CloudStrip: View {
                 SectionDivider()
             }
         }
+        if center.notes.count > Self.visibleNotes {
+            HStack {
+                Text(L10n.format("From the cloud: %d", center.notes.count))
+                    .font(Theme.bodyMedium).foregroundStyle(Theme.text1)
+                Spacer(minLength: 8)
+                Button(L10n.text("Dismiss all")) { center.dismissNotes() }
+                    .buttonStyle(PillButtonStyle())
+            }
+            .padding(.horizontal, Theme.inset)
+            .padding(.vertical, 8)
+            SectionDivider()
+            ScrollView { cards }.frame(height: 320)
+            SectionDivider()
+        } else {
+            cards
+        }
     }
+
+    private var cards: some View {
+        VStack(spacing: 0) {
+            ForEach(center.notes) { note in
+                CloudNoteCard(note: note, open: { center.open(note) }, dismiss: { center.dismiss(note) })
+                SectionDivider()
+            }
+        }
+    }
+
+    /// More scroll, as they'd push the servers off a small screen.
+    private static let visibleNotes = 3
 
     private var sessionCount: Int { center.handovers.reduce(0) { $0 + $1.sessions.count } }
     private var providerName: String {
@@ -68,6 +97,69 @@ struct CloudStrip: View {
     }
 }
 
+/// What one conversation did in the cloud, and the way back into it.
+struct CloudNoteCard: View {
+    let note: CloudNote
+    let open: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            DotGridView(glyph: .cloud, size: 14, color: note.kind == .returned ? Theme.text2 : Theme.amber)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(note.headline).font(Theme.bodyMedium).foregroundStyle(Theme.text1).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let title = note.title {
+                    Text(title).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                }
+                if let message = note.plainMessage {
+                    Text(message).font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(message)
+                }
+                if let changes = note.changes {
+                    Text(changes).font(Theme.caption).foregroundStyle(Theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if note.canOpen {
+                    // Side by side where the language leaves room.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { openButton; pasteHint }
+                        VStack(alignment: .leading, spacing: 6) { openButton; pasteHint }
+                    }
+                    .padding(.top, 4)
+                } else {
+                    Text(L10n.text("Open again in your terminal")).font(Theme.caption).foregroundStyle(Theme.text3)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.text3)
+                    .frame(width: 20, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.text("Dismiss"))
+            .accessibilityLabel(L10n.text("Dismiss"))
+        }
+        .padding(.horizontal, Theme.inset)
+        .padding(.vertical, 10)
+    }
+
+    private var openButton: some View {
+        Button(note.harness == .conductor ? L10n.text("Copy message and open chat") : L10n.text("Open in terminal"), action: open)
+            .buttonStyle(PillButtonStyle())
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var pasteHint: some View {
+        if note.harness == .conductor {
+            Text(L10n.text("Paste it to carry on")).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1).fixedSize()
+        }
+    }
+}
+
 // MARK: - Settings
 
 struct CloudPane: View {
@@ -86,7 +178,7 @@ struct CloudPane: View {
     @State private var test: TestState = .idle
     @State private var candidates: [LiveClaudeSession] = []
     @State private var vercelCLI: VercelCLIState = .checking
-    @State private var hasClaudeToken = false
+    @State private var claudeToken: ClaudeToken.State = .missing
     @State private var hasProviderKey = false
 
     init() {}
@@ -198,9 +290,9 @@ struct CloudPane: View {
                 // `claude setup-token` makes it; Get token runs that and saves the result, so nothing is pasted.
                 LabeledContent(L10n.text("Token")) {
                     HStack(spacing: 8) {
-                        Text(hasClaudeToken ? L10n.text("Saved in the Keychain") : L10n.text("None yet")).foregroundStyle(.secondary)
-                        Button(hasClaudeToken ? L10n.text("Replace") : L10n.text("Get token")) { CloudSetup.run(.getClaudeToken) }
-                        if hasClaudeToken {
+                        Text(tokenStatus).foregroundStyle(claudeToken == .damaged || claudeToken == .rejected ? Theme.amber : Color.secondary)
+                        Button(claudeToken == .missing ? L10n.text("Get token") : L10n.text("Replace")) { CloudSetup.run(.getClaudeToken) }
+                        if claudeToken != .missing {
                             Button(L10n.text("Remove")) {
                                 CloudKeychain.save("", for: .claude)
                                 refreshKeys()
@@ -307,9 +399,18 @@ struct CloudPane: View {
         case .signedOut: cli = .signedOut
         case .notInstalled: cli = .notInstalled
         }
-        return CloudSetup.steps(provider: kind, vercelCLI: cli, hasProviderKey: hasProviderKey, hasClaudeToken: hasClaudeToken,
+        return CloudSetup.steps(provider: kind, vercelCLI: cli, hasProviderKey: hasProviderKey, claudeToken: claudeToken,
                                 closingAngle: lidAngle && LidAngleSensor.isPresent ? closingAngle : nil,
                                 hasExternalDisplay: LidMonitor.hasExternalDisplay)
+    }
+
+    private var tokenStatus: String {
+        switch claudeToken {
+        case .missing: return L10n.text("None yet")
+        case .damaged: return L10n.text("Incomplete")
+        case .rejected: return L10n.text("Not accepted")
+        case .ready: return L10n.text("Saved in the Keychain")
+        }
     }
 
     private var setupSummary: String {
@@ -320,7 +421,7 @@ struct CloudPane: View {
     }
 
     private func refreshKeys() {
-        hasClaudeToken = CloudKeychain.has(.claude)
+        claudeToken = ClaudeToken.state
         hasProviderKey = CloudKeychain.has(kind == .boat ? .boat : .vercel)
     }
 

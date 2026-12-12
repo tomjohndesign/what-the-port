@@ -32,6 +32,9 @@ final class LidMonitor {
     private var wakeObserver: NSObjectProtocol?
     private var screenWakeObserver: NSObjectProtocol?
 
+    /// How long sleep waits for a hand-over, in seconds.
+    nonisolated static let sleepHold: TimeInterval = 25
+
     nonisolated static let defaultClosingAngle = 45
     /// The range Settings offers. Below 20° the Mac may already be asleep;
     /// above 80° an ordinary tilt back would set it off.
@@ -158,7 +161,7 @@ final class LidMonitor {
                 IOAllowPowerChange(self.rootPort, token)
             }
             // macOS sleeps after 30 seconds whatever we do; answer before then.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 25) { allow() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.sleepHold) { allow() }
             onSleep { DispatchQueue.main.async { allow() } }
         default:
             break

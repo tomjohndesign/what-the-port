@@ -21,6 +21,18 @@ enum AgentHarness: String, Codable {
     }
 }
 
+/// A chat in Conductor, which opens it from a link.
+struct ConductorChat: Codable, Equatable {
+    let workspace: String
+    let session: String?
+
+    var url: URL? {
+        var link = URLComponents(string: "conductor://workspace")
+        link?.queryItems = [URLQueryItem(name: "id", value: workspace)] + (session.map { [URLQueryItem(name: "session", value: $0)] } ?? [])
+        return link?.url
+    }
+}
+
 /// A Claude Code process running on this Mac right now.
 struct LiveClaudeSession: Equatable {
     let pid: pid_t
@@ -31,6 +43,13 @@ struct LiveClaudeSession: Equatable {
     let name: String?
     /// When `busy` last changed, if Claude Code said.
     var statusSince: Date? = nil
+
+    /// The Conductor chat running the session, from its environment.
+    var conductorChat: ConductorChat? {
+        guard harness == .conductor, let environment = ProcessInspector.arguments(pid)?.environment,
+              let workspace = environment["CONDUCTOR_WORKSPACE_ID"], Shell.isSafeSessionID(workspace) else { return nil }
+        return ConductorChat(workspace: workspace, session: environment["CONDUCTOR_SESSION_ID"].flatMap { Shell.isSafeSessionID($0) ? $0 : nil })
+    }
 }
 
 /// Reads `~/.claude/sessions/<pid>.json`, which each running Claude Code

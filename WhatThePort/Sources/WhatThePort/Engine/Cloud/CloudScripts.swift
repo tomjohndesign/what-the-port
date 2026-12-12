@@ -18,14 +18,14 @@ enum CloudScripts {
     static func outbox(_ handover: String) -> String { "/tmp/whattheport-out-\(handover)" }
     static func outArchive(_ handover: String) -> String { "/tmp/whattheport-out-\(handover).tgz" }
 
+    /// The slow half of going out, run while Claude still works on the Mac.
     /// Unpacks the project, makes a one-commit repository to diff against
     /// later, files the conversations where Claude Code looks for them, and
     /// installs Claude Code if the machine doesn't have it. Prints the
-    /// project's path on its last line.
+    /// project's path on its last line. `finish` sends what changed since.
     static func setup(handover: String, root: String, branch: String?, sessions: [(id: String, subpath: String)]) -> String {
         let name = (root as NSString).lastPathComponent
         let inbox = inbox(handover)
-        let quotedHandover = Shell.quote(handover)
         var lines = [
             "set -euo pipefail",
             "IN=\(Shell.quote(inbox))",
@@ -49,7 +49,9 @@ enum CloudScripts {
             "cd \"$P\"",
             "rm -rf .git",
             "git init -q \(branch.map { "-b " + Shell.quote($0) } ?? "")",
-            "git add -A",
+            // The archive holds only files Git tracks or would add on the Mac, so
+            // -f keeps the tracked ones that .gitignore also matches.
+            "git add -A -f",
             "git -c user.name=WhatThePort -c user.email=whattheport@localhost commit -q --allow-empty --no-verify -m 'Hand-over from the Mac'",
             "git tag -f whattheport-base >/dev/null",
             "mkdir -p \(stateFolder) && chmod 700 \(stateFolder)",
@@ -58,8 +60,6 @@ enum CloudScripts {
             let quotedID = Shell.quote(session.id)
             let dirExpr = session.subpath.isEmpty ? "\"$P\"" : "\"$P/\"\(Shell.quote(session.subpath))"
             lines += [
-                // Each session gets its own token file so `run` can delete it immediately upon launch.
-                "cp \"$IN/token\" \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID) && chmod 600 \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID)",
                 // One copy per conversation, or resuming by id can't tell which to use.
                 "find \"$HOME/.claude/projects\" -name \(Shell.quote(session.id + ".jsonl")) -delete 2>/dev/null || true",
                 "F=$(printf %s \(dirExpr) | sed 's/[^A-Za-z0-9]/-/g')",
@@ -75,6 +75,52 @@ enum CloudScripts {
         return lines.joined(separator: "\n")
     }
 
+    /// The quick half, run once Claude has stopped on the Mac: applies what
+    /// changed since `setup` to the project and the conversations, and files
+    /// the token for `run`. `dropped` are conversations that finished on the
+    /// Mac meanwhile, so their copies go.
+    static func finish(handover: String, project: String, sessions: [String], dropped: [String] = []) -> String {
+        let quotedHandover = Shell.quote(handover)
+        var lines = [
+            "set -euo pipefail",
+            "IN=\(Shell.quote(inbox(handover)))",
+            "trap 'rm -rf \"$IN\"' EXIT",
+            "cd \(Shell.quote(project))",
+            "if [ -s \"$IN/changes.patch\" ]; then",
+            "  git apply --index --binary --whitespace=nowarn \"$IN/changes.patch\"",
+            "  git -c user.name=WhatThePort -c user.email=whattheport@localhost commit -q --amend --allow-empty --no-verify -m 'Hand-over from the Mac'",
+            "  git tag -f whattheport-base >/dev/null",
+            "fi",
+        ]
+        for session in sessions where Shell.isSafeSessionID(session) {
+            let quotedID = Shell.quote(session)
+            lines += [
+                "T=$(find \"$HOME/.claude/projects\" -name \(Shell.quote(session + ".jsonl")) -print -quit)",
+                "[ -n \"$T\" ] || { echo 'The conversation is missing' >&2; exit 5; }",
+                // Only the new lines, unless Claude rewrote the file since.
+                "if [ -f \"$IN/claude/\"\(quotedID)\".tail\" ]; then cat \"$IN/claude/\"\(quotedID)\".tail\" >> \"$T\"; fi",
+                "if [ -f \"$IN/claude/\"\(quotedID)\".jsonl\" ]; then cp \"$IN/claude/\"\(quotedID)\".jsonl\" \"$T\"; fi",
+                "if [ -d \"$IN/claude/\"\(quotedID) ]; then mkdir -p \"${T%.jsonl}\" && cp -R \"$IN/claude/\"\(quotedID)/. \"${T%.jsonl}/\"; fi",
+                // Each session gets its own token file so `run` can delete it immediately upon launch.
+                "cp \"$IN/token\" \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID) && chmod 600 \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID)",
+                // Left from an earlier hand-over, these would be read as this one's.
+                "rm -f \"\(stateFolder)/\"\(quotedID)\".exit\" \"\(stateFolder)/\"\(quotedID)\".pid\"",
+            ]
+        }
+        for session in dropped where Shell.isSafeSessionID(session) { lines.append(removeConversation(session)) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Deletes the token kept for a conversation that didn't start, which also
+    /// stops it starting late. One that did start has deleted it already.
+    static func removeToken(handover: String, session: String) -> String {
+        "rm -f \"\(stateFolder)/token-\"\(Shell.quote(handover))\"-\"\(Shell.quote(session))"
+    }
+
+    private static func removeConversation(_ session: String) -> String {
+        "T=$(find \"$HOME/.claude/projects\" -name \(Shell.quote(session + ".jsonl")) -print -quit 2>/dev/null || true); [ -n \"$T\" ] && rm -rf \"$T\" \"${T%.jsonl}\" || true"
+    }
+
     /// Continues one conversation headless. Runs in the background until
     /// Claude finishes, hits its budget guardrail, or the Mac calls it back.
     static func run(handover: String, session: String, directory: String,
@@ -86,7 +132,9 @@ enum CloudScripts {
         cd \(Shell.quote(directory))
         unset ANTHROPIC_API_KEY
         TOKEN_FILE="\(stateFolder)/token-"\(quotedHandover)"-"\(quotedSession)
-        export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE")"
+        # Gone when the work was collected before this got to start.
+        CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE" 2>/dev/null)" && [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || exit 1
+        export CLAUDE_CODE_OAUTH_TOKEN
         rm -f "$TOKEN_FILE"
         export IS_SANDBOX=1 CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1
         # Started in the background without a terminal, Claude would inherit
@@ -111,6 +159,47 @@ enum CloudScripts {
     The laptop lid closed, so WhatThePort moved this conversation and the project to a cloud computer, at the same path where it could. Ignored files such as .env and node_modules stayed on the Mac, so install dependencies if you need them. Carry on with the task you were working on. Don't commit, push or open pull requests: when the lid opens, your changes go back to the Mac as uncommitted changes.
     """
 
+    /// How a conversation was doing in the cloud when it was collected.
+    enum CloudState: String {
+        /// Still working: the Mac stopped it mid-task.
+        case working
+        /// Ended its turn on its own.
+        case finished
+        /// Exited with an error, such as a usage limit, or the machine stopped.
+        case stopped
+        /// Never ran there.
+        case unstarted
+    }
+
+    /// The first message a returning conversation gets on the Mac: carry on
+    /// if the cloud stopped mid-task, or say what it did if it had finished.
+    static func returnPrompt(state: CloudState, outcome: ProjectSnapshot.Outcome) -> String {
+        var lines = ["WhatThePort brought this conversation and your work back from the cloud computer to the Mac."]
+        switch outcome {
+        case .unchanged:
+            lines.append("No files changed in the cloud.")
+        case .applied:
+            lines.append("The changes you made there are in the project on the Mac as uncommitted changes.")
+        case .branch(let name, _):
+            lines.append("The project was edited on the Mac meanwhile, so the changes you made there are on branch \(name), not in the working tree.")
+        }
+        lines.append("Anything you installed there, such as dependencies, isn't on the Mac.")
+        switch state {
+        case .finished:
+            lines.append("You'd finished there while I was away. In a few lines, tell me what you did and anything I should check. Don't start new work.")
+        case .working:
+            lines.append("Carry on with the task here. Start with one line on what you got done in the cloud.")
+        case .stopped, .unstarted:
+            lines.append("Your run there stopped early with an error. Carry on with the task here. Start with one line on what you got done in the cloud, if anything.")
+        }
+        return lines.joined(separator: " ")
+    }
+
+    /// The same, for a conversation that was stopped to move but never left.
+    static let moveFailedPrompt = """
+    WhatThePort stopped you to move this conversation to a cloud computer, but the move didn't finish. You didn't run there and you're still on the Mac. Carry on with the task you were working on.
+    """
+
     /// Stops Claude, deletes the OAuth token immediately, and packs the project's
     /// diff and conversations into one archive. Remote transcripts stay until
     /// `cleanup` runs after the Mac confirms download and apply, so retries never
@@ -124,6 +213,18 @@ enum CloudScripts {
             "OUT=\(Shell.quote(out))",
             "rm -rf \"$OUT\" \(Shell.quote(outArchive(handover))) && mkdir -p \"$OUT/claude\"",
         ]
+        // The token goes first, so a Claude that hasn't started yet can't any
+        // more, and one that just read it shows up within the short wait below.
+        lines.append("rm -f \"\(stateFolder)/token-\"\(quotedHandover) \"\(stateFolder)/token-\"\(quotedHandover)-*")
+        // Whether each Claude was still working or had finished on its own,
+        // so the Mac knows whether to tell it to carry on or ask what it did.
+        for session in safeSessions {
+            let pid = "\"\(stateFolder)/\"\(Shell.quote(session + ".pid"))", exit = "\"\(stateFolder)/\"\(Shell.quote(session + ".exit"))"
+            lines.append("for i in 1 2 3 4 5 6; do if [ -f \(pid) ] || [ -f \(exit) ]; then break; fi; sleep 0.5; done")
+            lines.append("if [ -f \(pid) ] && kill -0 \"$(cat \(pid))\" 2>/dev/null; then S=working; "
+                         + "elif [ \"$(cat \(exit) 2>/dev/null || true)\" = 0 ]; then S=finished; elif [ -f \(pid) ] || [ -f \(exit) ]; then S=stopped; else S=unstarted; fi; "
+                         + "echo $S > \"$OUT/claude/\"\(Shell.quote(session + ".state"))")
+        }
         // Like Ctrl-C, so Claude closes its turn, then make sure.
         if !safeSessions.isEmpty {
             let pidFiles = safeSessions.map { "\"\(stateFolder)/\"\(Shell.quote($0 + ".pid"))" }.joined(separator: " ")
@@ -135,9 +236,7 @@ enum CloudScripts {
                 "rm -f \(pidFiles)",
             ]
         }
-        // Delete any remaining token files as soon as Claude is stopped, even if later steps fail.
         lines += [
-            "rm -f \"\(stateFolder)/token-\"\(quotedHandover) \"\(stateFolder)/token-\"\(quotedHandover)-*",
             "cd \(Shell.quote(project))",
             "git add -A",
             "git diff --cached --binary whattheport-base > \"$OUT/changes.patch\"",
@@ -172,12 +271,7 @@ enum CloudScripts {
                 "for P in $PIDS; do kill -KILL \"$P\" 2>/dev/null || true; done",
                 "rm -f \(pidFiles)",
             ]
-            for session in safeSessions {
-                lines += [
-                    "T=$(find \"$HOME/.claude/projects\" -name \(Shell.quote(session + ".jsonl")) -print -quit 2>/dev/null || true)",
-                    "[ -n \"$T\" ] && rm -rf \"$T\" \"${T%.jsonl}\" || true",
-                ]
-            }
+            lines += safeSessions.map(removeConversation)
         }
         return lines.joined(separator: "\n")
     }
@@ -191,17 +285,8 @@ enum TranscriptMerge {
     /// file was compacted or rewritten. Returns how many bytes were added.
     @discardableResult
     static func merge(cloud: Data, originalBytes: Int, into local: URL) throws -> Int {
-        guard originalBytes >= 0, cloud.count > originalBytes else { return 0 }
-        // Verify originalBytes lands on a line boundary (or start of file). If
-        // Claude compacted/rewrote the file, snap forward to the next newline so
-        // we never split a UTF-8 sequence or JSON object in half.
-        var start = originalBytes
-        if start > 0 && cloud[start - 1] != UInt8(ascii: "\n") {
-            guard let nextNewline = cloud[start...].firstIndex(of: UInt8(ascii: "\n")) else { return 0 }
-            start = cloud.index(after: nextNewline)
-            guard start < cloud.count else { return 0 }
-        }
-        var added = cloud.subdata(in: start..<cloud.count)
+        var added = newTurns(cloud: cloud, originalBytes: originalBytes)
+        guard !added.isEmpty else { return 0 }
         let handle = try FileHandle(forUpdating: local)
         defer { try? handle.close() }
         let end = try handle.seekToEnd()
@@ -211,6 +296,47 @@ enum TranscriptMerge {
         }
         try handle.write(contentsOf: added)
         return added.count
+    }
+
+    /// The part of the cloud's transcript written there.
+    static func newTurns(cloud: Data, originalBytes: Int) -> Data {
+        guard originalBytes >= 0, cloud.count > originalBytes else { return Data() }
+        // Verify originalBytes lands on a line boundary (or start of file). If
+        // Claude compacted/rewrote the file, snap forward to the next newline so
+        // we never split a UTF-8 sequence or JSON object in half.
+        var start = originalBytes
+        if start > 0 && cloud[start - 1] != UInt8(ascii: "\n") {
+            guard let nextNewline = cloud[start...].firstIndex(of: UInt8(ascii: "\n")) else { return Data() }
+            start = cloud.index(after: nextNewline)
+            guard start < cloud.count else { return Data() }
+        }
+        return cloud.subdata(in: start..<cloud.count)
+    }
+
+    /// The last thing Claude said, for telling people what it did without
+    /// asking it. `isError` is Claude Code's own message when a request
+    /// failed, such as a usage limit or a token that isn't accepted.
+    struct LastMessage: Equatable {
+        let text: String
+        var isError = false
+        var isSignInError = false
+    }
+
+    static func lastMessage(in turns: Data) -> LastMessage? {
+        for line in turns.split(separator: UInt8(ascii: "\n")).reversed() {
+            guard let entry = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  entry["type"] as? String == "assistant", entry["isSidechain"] as? Bool != true,
+                  let content = (entry["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
+            let text = content.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }
+                .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let isError = entry["isApiErrorMessage"] as? Bool == true
+            let code = [entry["apiError"], entry["error"]].compactMap { $0 as? String }.joined(separator: " ")
+            let signIn = isError && (["invalid_credential", "authentication"].contains { code.contains($0) }
+                                     || ["auth token", "OAuth token", "/login"].contains { text.localizedCaseInsensitiveContains($0) })
+            return LastMessage(text: text, isError: isError, isSignInError: signIn)
+        }
+        return nil
     }
 
     /// Copies files the cloud added to the session's folder (subagent

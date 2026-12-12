@@ -58,7 +58,7 @@ struct OnboardingView: View {
     @State private var commandError: String?
     @AppStorage(Preferences.cloudEnabled) private var cloudEnabled = false
     @State private var cloudCLI: CloudSetup.VercelCLI = .checking
-    @State private var cloudToken = CloudKeychain.has(.claude)
+    @State private var cloudToken = ClaudeToken.state == .ready
 
     var body: some View {
         VStack(spacing: 0) {
@@ -242,7 +242,7 @@ struct OnboardingView: View {
             // Pick up sign-ins finished in the terminal while this step is showing.
             .task {
                 while !Task.isCancelled {
-                    cloudToken = CloudKeychain.has(.claude)
+                    cloudToken = ClaudeToken.state == .ready
                     if case .signedIn = cloudCLI {} else { cloudCLI = await CloudSetup.checkVercelCLI(fresh: true) }
                     try? await Task.sleep(for: .seconds(3))
                 }
