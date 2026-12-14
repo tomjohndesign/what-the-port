@@ -72,7 +72,7 @@ A copy that finds an urgent release downloads it, then installs it and relaunche
 
 - straight away if none of the app's windows is open, even if someone is using the Mac;
 - otherwise after a minute without input, once the window closes or the screen locks, or after 5 minutes at most. A notification says so and offers **Restart now**;
-- never during a Cloud hand-over. It installs once the work is home, and a window that's open by then still gets the short wait.
+- never during a Cloud hand-over. It installs once the work is home, and a window that's open by then still gets the short wait. Work you moved yourself with **Move to cloud** only holds it up while it's on the move, since relaunching leaves that in the cloud.
 
 Copies check every 4 hours, so most awake Macs have the fix within about 4 hours of publishing. People who turned off automatic checks or installation keep those choices: Sparkle's update window calls the update important, and they decide when to install it. Copies from before urgent releases existed install them on the ordinary timing.
 

@@ -162,11 +162,12 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Cloud: sessions left for the cloud as the lid closed.
-    func announceHandover(count: Int, provider: String) {
+    func announceHandover(count: Int, provider: String, byHand: Bool) {
         guard isAvailable else { return }
         let content = UNMutableNotificationContent()
         content.title = L10n.format("Claude Code moved to %@", provider)
-        content.body = L10n.format("Sessions working in the cloud: %d. Open the lid to bring them back.", count)
+        content.body = byHand ? L10n.format("Sessions working in the cloud: %d. Bring them back from WhatThePort.", count)
+                              : L10n.format("Sessions working in the cloud: %d. Open the lid to bring them back.", count)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-handover", content: content, trigger: nil))
     }
 

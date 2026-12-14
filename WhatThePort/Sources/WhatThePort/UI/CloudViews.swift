@@ -6,61 +6,74 @@ extension DotGlyph {
 
 // MARK: - Popover
 
-/// Above the popover's footer while sessions are leaving, working in the
-/// cloud or coming back, then one card for each that came back or couldn't
-/// move until you open or dismiss it. Hidden otherwise.
-struct CloudStrip: View {
+/// Below the servers: a row for each project in the cloud, with its way back,
+/// and whatever is on its way there, followed by one card for each conversation
+/// that came back or couldn't move until you open or dismiss it. Hidden otherwise.
+/// What's working on this Mac already has its own rows above, and moves from the Cloud page.
+struct CloudRows: View {
     @ObservedObject var center: CloudHandoverCenter = .shared
 
+    private let maxVisibleRows = 3
+
     var body: some View {
-        if center.phase != .idle || !center.handovers.isEmpty {
+        if !center.handovers.isEmpty || isStarting || showsProblem {
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    if center.phase == .leaving || center.phase == .returning {
-                        DotSpinner(size: 14, color: Theme.text2)
-                    } else {
-                        DotGridView(glyph: .cloud, size: 14, color: center.handovers.contains { $0.state == .failed } ? Theme.amber : Theme.text2)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(Theme.bodyMedium).foregroundStyle(Theme.text1).lineLimit(1)
-                        if let detail {
-                            Text(detail).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 0) {
+                    CloudProblem(center: center, hideShownInNotes: true)
+                    if !center.handovers.isEmpty || isStarting {
+                        let returnable = center.handovers.filter { $0.state == .inCloud || $0.state == .failed }
+                        CloudSectionHeader(title: L10n.text("In the cloud"),
+                                           detail: (center.handovers.first?.machine?.provider ?? CloudHandoverCenter.providerKind).name,
+                                           action: returnable.count > 1 ? L10n.text("Bring all back") : nil) {
+                            center.bringBack(Set(returnable.map(\.id)))
+                        }
+                        if center.handovers.count > maxVisibleRows {
+                            ScrollView { rows }.frame(height: CGFloat(maxVisibleRows) * 52)
+                        } else {
+                            rows
                         }
                     }
-                    Spacer(minLength: 8)
-                    if center.phase == .inCloud {
-                        Button(L10n.text("Bring back")) { center.bringBack() }
-                            .buttonStyle(PillButtonStyle())
-                    }
                 }
-                .padding(.horizontal, Theme.inset)
-                .padding(.vertical, 10)
+                .padding(6)
                 SectionDivider()
             }
         }
-        if center.notes.count > Self.visibleNotes {
-            HStack {
-                Text(L10n.format("From the cloud: %d", center.notes.count))
-                    .font(Theme.bodyMedium).foregroundStyle(Theme.text1)
-                Spacer(minLength: 8)
-                Button(L10n.text("Dismiss all")) { center.dismissNotes() }
-                    .buttonStyle(PillButtonStyle())
+        if !center.notes.isEmpty {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    CloudSectionHeader(title: L10n.text("From the cloud"),
+                                       detail: center.notes.count > Self.visibleNotes ? String(center.notes.count) : nil,
+                                       action: center.notes.count > 1 ? L10n.text("Dismiss all") : nil) {
+                        center.dismissNotes()
+                    }
+                    if center.notes.count > Self.visibleNotes {
+                        ScrollView { cards }.frame(height: CGFloat(Self.visibleNotes) * 66)
+                    } else {
+                        cards
+                    }
+                }
+                .padding(6)
+                SectionDivider()
             }
-            .padding(.horizontal, Theme.inset)
-            .padding(.vertical, 8)
-            SectionDivider()
-            ScrollView { cards }.frame(height: 320)
-            SectionDivider()
-        } else {
-            cards
+        }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(center.handovers) { CloudRow(handover: $0, center: center, glyphWidth: Self.portWidth) }
+            if isStarting {
+                let roots = center.movingRoots ?? center.copyingRoots
+                CloudProjectRow(titles: [center.stepText], status: .working,
+                                caption: roots.map { ($0 as NSString).lastPathComponent }.sorted().joined(separator: ", "),
+                                glyphWidth: Self.portWidth) { EmptyView() }
+            }
         }
     }
 
     private var cards: some View {
         VStack(spacing: 0) {
             ForEach(center.notes) { note in
-                CloudNoteCard(note: note, open: { center.open(note) }, dismiss: { center.dismiss(note) })
-                SectionDivider()
+                CloudNoteCard(note: note, glyphWidth: Self.portWidth, open: { center.open(note) }, dismiss: { center.dismiss(note) })
             }
         }
     }
@@ -68,95 +81,378 @@ struct CloudStrip: View {
     /// More scroll, as they'd push the servers off a small screen.
     private static let visibleNotes = 3
 
-    private var sessionCount: Int { center.handovers.reduce(0) { $0 + $1.sessions.count } }
-    private var providerName: String {
-        (center.handovers.first?.machine?.provider ?? CloudHandoverCenter.providerKind).name
+    /// The cloud computer is starting or copying projects before Claude stops on the Mac.
+    private var isStarting: Bool { center.phase == .leaving && !center.handovers.contains { $0.state == .leaving } }
+
+    private var showsProblem: Bool {
+        guard let problem = center.problem else { return false }
+        return !center.handovers.contains(where: { $0.state == .failed && $0.error == problem })
+            && !center.notes.contains(where: { $0.kind == .couldNotMove && $0.message == problem })
     }
 
-    private var title: String {
-        switch center.phase {
-        case .leaving:
-            switch center.step {
-            case .starting: return L10n.format("Starting %@…", providerName)
-            case .copying(let project): return L10n.format("Copying %@…", project)
-            case .launching: return L10n.text("Starting Claude…")
-            case nil: return L10n.format("Moving Claude Code to %@…", providerName)
+    /// Lines the titles up with the servers' names above.
+    private static let portWidth: CGFloat = 48
+}
+
+/// Why a move or return didn't work, unless the project's own row or note says so.
+private struct CloudProblem: View {
+    @ObservedObject var center: CloudHandoverCenter
+    var hideShownInNotes = false
+
+    var body: some View {
+        if let problem = center.problem,
+           !center.handovers.contains(where: { $0.state == .failed && $0.error == problem }),
+           (!hideShownInNotes || !center.notes.contains(where: { $0.kind == .couldNotMove && $0.message == problem })) {
+            HStack(alignment: .top, spacing: 8) {
+                Text(problem).font(Theme.caption).foregroundStyle(Theme.amber).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                IconButton(systemName: "xmark", tint: Theme.text3, background: .clear, size: 16, help: L10n.text("Dismiss")) { center.dismissProblem() }
             }
-        case .returning: return L10n.text("Bringing work back…")
-        case .idle, .inCloud:
-            if center.handovers.contains(where: { $0.state == .failed }) { return L10n.text("Some work couldn't come back") }
-            return L10n.format("Claude is working in %@", providerName)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+extension CloudHandoverCenter {
+    /// What a move is doing right now.
+    var stepText: String {
+        switch step {
+        case .copying(let project): return L10n.format("Copying %@…", project)
+        case .launching: return L10n.text("Starting Claude…")
+        case .starting, nil: return L10n.format("Starting %@…", Self.providerKind.name)
+        }
+    }
+}
+
+/// Every project with Claude working in it: those in the cloud, each with a
+/// way back, then those on this Mac, each with a way there.
+struct CloudPage: View {
+    let back: () -> Void
+    @ObservedObject var center: CloudHandoverCenter = .shared
+    @ObservedObject var local: MovableProjects = .shared
+    /// Measured, so a long list scrolls instead of outgrowing the screen.
+    @State private var listHeight: CGFloat = 0
+
+    private let maxListHeight: CGFloat = 420
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            SectionDivider()
+            if listHeight > maxListHeight {
+                ScrollView { list }.frame(height: maxListHeight)
+            } else {
+                list
+            }
         }
     }
 
-    private var detail: String? {
-        if let failed = center.handovers.first(where: { $0.state == .failed }) { return failed.error }
-        let projects = center.handovers.map(\.projectName).joined(separator: ", ")
-        guard !projects.isEmpty else { return nil }
-        return L10n.format("Sessions: %d", sessionCount) + " · " + projects
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PageHeader(title: L10n.text("Cloud"), back: back)
+            HStack(alignment: .center) {
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
+                    Text(String(center.handovers.reduce(0) { $0 + $1.sessions.count }))
+                        .font(Theme.display).foregroundStyle(Theme.text1).contentTransition(.numericText())
+                    Text(L10n.text("in the cloud")).font(Theme.body).foregroundStyle(Theme.text3)
+                }
+                Spacer()
+                Text((center.handovers.first?.machine?.provider ?? CloudHandoverCenter.providerKind).name)
+                    .font(Theme.body).foregroundStyle(Theme.text2)
+            }
+        }
+        .padding(EdgeInsets(top: 12, leading: Theme.inset, bottom: 16, trailing: Theme.inset))
+    }
+
+    /// Projects on this Mac, without those whose sessions are already leaving.
+    private var here: [MovableProject] {
+        local.projects.filter { project in !center.handovers.contains { $0.state == .leaving && $0.snapshot.root == project.root } }
+    }
+
+    private func blockedBy(_ project: MovableProject) -> String? {
+        CloudHandoverCenter.replacedRoot(in: center.handovers.map(\.snapshot.root), by: project.root)
+            .map { ($0 as NSString).lastPathComponent }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CloudProblem(center: center)
+            if !center.handovers.isEmpty {
+                let returnable = center.handovers.filter { $0.state == .inCloud || $0.state == .failed }
+                CloudSectionHeader(title: L10n.text("In the cloud"),
+                                   action: returnable.count > 1 ? L10n.text("Bring all back") : nil) {
+                    center.bringBack(Set(returnable.map(\.id)))
+                }
+                ForEach(center.handovers) { CloudRow(handover: $0, center: center) }
+                Text(L10n.text("Bring a session back before you continue it on this Mac."))
+                    .font(Theme.caption).foregroundStyle(Theme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+            }
+            if !here.isEmpty {
+                let movable = here.filter { blockedBy($0) == nil && !center.isMoving($0.root) && !center.isWaitingToMove($0.root) }
+                CloudSectionHeader(title: L10n.text("Working on this Mac"),
+                                   action: movable.count > 1 ? L10n.text("Move all") : nil) {
+                    center.handOver(reason: .manual, roots: Set(movable.map(\.root)))
+                }
+                ForEach(here) { LocalRow(project: $0, blockedBy: blockedBy($0), center: center) }
+            }
+            if center.handovers.isEmpty, here.isEmpty {
+                Text(L10n.text("No Claude Code session is working right now"))
+                    .font(Theme.body).foregroundStyle(Theme.text2)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 28)
+            }
+        }
+        .padding(6)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+    }
+}
+
+private struct CloudSectionHeader: View {
+    let title: String
+    var detail: String?
+    let action: String?
+    let run: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(title).font(Theme.captionMedium).foregroundStyle(Theme.text1)
+            if let detail { Text(detail).font(Theme.caption).foregroundStyle(Theme.text3) }
+            Spacer(minLength: 8)
+            if let action {
+                Button(action: run) {
+                    Text(action).font(Theme.caption).foregroundStyle(Theme.text2).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 28, alignment: .bottom)
+        .padding(.bottom, 2)
+    }
+}
+
+/// One project in the cloud.
+private struct CloudRow: View {
+    let handover: Handover
+    @ObservedObject var center: CloudHandoverCenter
+    var glyphWidth: CGFloat = 14
+
+    var body: some View {
+        CloudProjectRow(titles: handover.sessions.map { $0.title ?? handover.projectName },
+                        status: status, caption: caption, isProblem: isProblem, glyphWidth: glyphWidth) {
+            switch handover.state {
+            case .leaving, .returning: EmptyView()
+            case .inCloud:
+                if !center.isWaitingToReturn(handover) {
+                    Button(L10n.text("Bring back")) { center.bringBack([handover.id]) }.buttonStyle(PillButtonStyle())
+                }
+            case .failed where center.isWaitingToReturn(handover): EmptyView()
+            case .failed:
+                Button(L10n.text("Give up")) { center.discard(handover) }
+                    .buttonStyle(PillButtonStyle())
+                    .help(L10n.text("Reopen the sessions on the Mac as they were before they left"))
+                Button(L10n.text("Try again")) { center.bringBack([handover.id]) }.buttonStyle(PillButtonStyle())
+            }
+        }
+        .help(handover.error ?? "")
+    }
+
+    private var stoppedEarly: Bool { handover.hasEnded && handover.sessions.contains { $0.ending == .stopped } }
+    private var isProblem: Bool { handover.state == .failed || stoppedEarly }
+
+    private var status: CloudProjectRow<EmptyView>.Status {
+        switch handover.state {
+        case .leaving, .returning: return .working
+        case .failed: return .attention
+        case .inCloud: return !handover.hasEnded ? .working : stoppedEarly ? .attention : .done
+        }
+    }
+
+    private var caption: String {
+        if handover.state == .failed, let error = handover.error { return error }
+        let text: String
+        switch handover.state {
+        case .leaving: text = center.stepText
+        case .returning: text = L10n.text("Bringing work back…")
+        case .inCloud, .failed:
+            if center.isWaitingToReturn(handover) {
+                text = L10n.text("Waiting…")
+            } else if handover.hasEnded {
+                text = L10n.text(stoppedEarly ? "Stopped early" : "Finished")
+            } else {
+                text = L10n.duration(Date().timeIntervalSince(handover.startedAt), short: true)
+            }
+        }
+        return handover.projectName + " · " + text
+    }
+}
+
+/// One project on this Mac.
+private struct LocalRow: View {
+    let project: MovableProject
+    let blockedBy: String?
+    @ObservedObject var center: CloudHandoverCenter
+
+    var body: some View {
+        CloudProjectRow(titles: project.sessions.map { $0.title ?? project.name }, status: .working, caption: caption) {
+            if blockedBy == nil, !isBusy {
+                Button(L10n.text("Move to cloud")) { center.handOver(reason: .manual, roots: [project.root]) }.buttonStyle(PillButtonStyle())
+            }
+        }
+    }
+
+    private var isBusy: Bool { center.isMoving(project.root) || center.isWaitingToMove(project.root) }
+
+    private var caption: String {
+        if let blockedBy { return L10n.format("%@ is already in the cloud. Bring it back first.", blockedBy) }
+        guard isBusy else { return project.name }
+        // Projects copy before Claude stops on the Mac; show which are copying now.
+        let detail: String
+        if center.copyingRoots.contains(project.root) {
+            detail = L10n.format("Copying %@…", project.name)
+        } else if center.isMoving(project.root), center.step == .starting {
+            detail = center.stepText
+        } else {
+            detail = L10n.text("Waiting…")
+        }
+        return project.name + " · " + detail
+    }
+}
+
+/// A project's sessions, which move together, with its status and buttons.
+private struct CloudProjectRow<Buttons: View>: View {
+    enum Status { case working, done, attention }
+
+    let titles: [String]
+    let status: CloudProjectRow<EmptyView>.Status
+    let caption: String
+    var isProblem = false
+    var glyphWidth: CGFloat = 14
+    @ViewBuilder let buttons: Buttons
+
+    private var title: String { titles.joined(separator: ", ") }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Group {
+                switch status {
+                case .working: DotSpinner(size: 14, color: Theme.text2)
+                case .done: DotGridView(glyph: .cloud, size: 14, color: Theme.text2)
+                case .attention: DotGridView(glyph: .cloud, size: 14, color: Theme.amber)
+                }
+            }
+            .frame(width: glyphWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(Theme.bodyMedium)
+                    .foregroundStyle(Theme.text1)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(title)
+                if !caption.isEmpty {
+                    Text(caption)
+                        .font(Theme.caption)
+                        .foregroundStyle(isProblem ? Theme.amber : Theme.text2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(caption)
+                }
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) { buttons }.fixedSize()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(minHeight: 52)
     }
 }
 
 /// What one conversation did in the cloud, and the way back into it.
 struct CloudNoteCard: View {
     let note: CloudNote
+    var glyphWidth: CGFloat = 48
     let open: () -> Void
     let dismiss: () -> Void
+    @State private var isHovered = false
+
+    private var isProblem: Bool { note.kind != .returned }
+    private var primaryTitle: String { note.title ?? note.project }
+
+    private var subtitle: String {
+        var parts = [note.project]
+        switch note.kind {
+        case .returned:
+            if let summary = note.shortChanges ?? note.changes { parts.append(summary) }
+        case .failedInCloud:
+            parts.append(L10n.text("Stopped early"))
+        case .couldNotMove:
+            parts.append(L10n.text("Couldn't move"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var tooltip: String {
+        [note.headline, note.title, note.plainMessage, note.changes, note.reopened ? L10n.text("Open again in your terminal") : nil]
+            .compactMap { $0 }
+            .joined(separator: "\n")
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            DotGridView(glyph: .cloud, size: 14, color: note.kind == .returned ? Theme.text2 : Theme.amber)
+            DotGridView(glyph: .cloud, size: 14, color: isProblem ? Theme.amber : Theme.text2)
                 .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(note.headline).font(Theme.bodyMedium).foregroundStyle(Theme.text1).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let title = note.title {
-                    Text(title).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                .frame(width: glyphWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(primaryTitle)
+                            .font(Theme.bodyMedium)
+                            .foregroundStyle(Theme.text1)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(subtitle)
+                            .font(Theme.caption)
+                            .foregroundStyle(isProblem ? Theme.amber : Theme.text2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: 6)
+                    HStack(spacing: 4) {
+                        if note.canOpen {
+                            Button(note.harness == .conductor ? L10n.text("Open chat") : L10n.text("Open"), action: open)
+                                .buttonStyle(PillButtonStyle())
+                                .lineLimit(1)
+                                .fixedSize()
+                                .help(note.harness == .conductor
+                                      ? L10n.text("Click to open the chat, then paste to carry on.")
+                                      : L10n.text("Open in terminal"))
+                        }
+                        IconButton(systemName: "xmark", tint: Theme.text3, background: .clear, size: 20, help: L10n.text("Dismiss"), action: dismiss)
+                            .accessibilityLabel(L10n.text("Dismiss"))
+                    }
+                    .fixedSize()
                 }
                 if let message = note.plainMessage {
-                    Text(message).font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(message)
-                }
-                if let changes = note.changes {
-                    Text(changes).font(Theme.caption).foregroundStyle(Theme.text3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if note.canOpen {
-                    // Side by side where the language leaves room.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { openButton; pasteHint }
-                        VStack(alignment: .leading, spacing: 6) { openButton; pasteHint }
-                    }
-                    .padding(.top, 4)
-                } else {
-                    Text(L10n.text("Open again in your terminal")).font(Theme.caption).foregroundStyle(Theme.text3)
+                    Text(message)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.top, 1)
                 }
             }
-            Spacer(minLength: 0)
-            Button(action: dismiss) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.text3)
-                    .frame(width: 20, height: 20).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L10n.text("Dismiss"))
-            .accessibilityLabel(L10n.text("Dismiss"))
         }
-        .padding(.horizontal, Theme.inset)
-        .padding(.vertical, 10)
-    }
-
-    private var openButton: some View {
-        Button(note.harness == .conductor ? L10n.text("Copy message and open chat") : L10n.text("Open in terminal"), action: open)
-            .buttonStyle(PillButtonStyle())
-            .lineLimit(1)
-            .fixedSize()
-    }
-
-    @ViewBuilder private var pasteHint: some View {
-        if note.harness == .conductor {
-            Text(L10n.text("Paste it to carry on")).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1).fixedSize()
-        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(minHeight: 52)
+        .background(isHovered ? Theme.hover : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .help(tooltip)
     }
 }
 
@@ -325,20 +621,24 @@ struct CloudPane: View {
                     SettingLabel(L10n.text("Reopen sessions in the terminal when they come back"),
                                  caption: L10n.text("Conductor sessions continue when you send the chat a message"))
                 }
+            }
+            .disabled(!enabled)
+
+            Section {
                 HStack {
                     Text(candidates.isEmpty ? L10n.text("No Claude Code session is working right now")
                                             : L10n.format("Working now: %d", candidates.count))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    if center.phase == .inCloud {
-                        Button(L10n.text("Bring back now")) { center.bringBack() }
-                    } else {
-                        Button(L10n.text("Hand over now")) { center.handOver(reason: .manual) }
-                            .disabled(!enabled || candidates.isEmpty || center.phase != .idle)
-                    }
+                    Button(L10n.text(candidates.count > 1 ? "Move all to cloud" : "Move to cloud")) { center.handOver(reason: .manual) }
+                        .disabled(candidates.isEmpty || claudeToken != .ready || center.isMovingWork)
                 }
+            } header: {
+                Text(L10n.text("Move it yourself"))
+            } footer: {
+                Text(L10n.text("The menu bar popover has a button for each project too. Work you move yourself stays in the cloud, even when you open the lid, until you bring it back."))
+                    .font(Theme.caption).foregroundStyle(.secondary)
             }
-            .disabled(!enabled && center.handovers.isEmpty)
 
             if !center.handovers.isEmpty || center.problem != nil {
                 Section(L10n.text("In the cloud")) {
@@ -349,6 +649,10 @@ struct CloudPane: View {
                             if handover.state == .failed {
                                 Button(L10n.text("Give up")) { center.discard(handover) }
                                     .help(L10n.text("Reopen the sessions on the Mac as they were before they left"))
+                            }
+                            if handover.state == .inCloud || handover.state == .failed {
+                                Button(L10n.text(handover.state == .failed ? "Try again" : "Bring back")) { center.bringBack([handover.id]) }
+                                    .disabled(center.isWaitingToReturn(handover))
                             }
                         }
                     }

@@ -100,7 +100,7 @@ struct CloudLiveTests {
             claudeToken: { "not-a-real-token" }, tokenProblem: { nil },
             candidates: { [LiveClaudeSession(pid: 999, sessionID: session, directory: repo.path, busy: true, harness: .conductor, name: "x")] },
             transcriptFor: { _, _ in transcript }, terminateLocal: { _ in stoppedAt = Date() }, reopen: { _, _, _, _ in },
-            playCue: { _ in }, recordUsage: {}, announceHandover: { _, _ in }, announceBlocked: { problems.append($0) },
+            playCue: { _ in }, recordUsage: {}, announceHandover: { _, _, _ in }, announceBlocked: { problems.append($0) },
             announceNote: { notes.append($0) }, announceReturnFailed: { problems.append($1) }, rejectToken: {},
             retryDelay: { try? await Task.sleep(for: .seconds($0)) }, shouldReopen: { true }
         ), observeLid: false)
@@ -119,6 +119,9 @@ struct CloudLiveTests {
         let handle = try #require(handover.sessions.first?.handle)
         try await Task.sleep(for: .seconds(5))
         #expect(try await cloud.isRunning(handle, on: machine), "Claude keeps working after the exec that started it")
+
+        let progress = CloudScripts.progress(sessions: [session])
+        #expect(try await cloud.run(progress, on: machine, timeout: 60).stdout == "\(session) working\n")
 
         print("Lid opens")
         clock = Date()
@@ -140,6 +143,12 @@ struct CloudLiveTests {
         _ = try await cloud.wake(existing: machine, name: "", allowCreate: false)
         let left = try await cloud.run("cat $HOME/signal; ls $HOME/.whattheport | grep token; find $HOME/.claude/projects -name '\(session).jsonl'", on: machine, timeout: 60)
         #expect(left.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "interrupted")
+        #expect(try await cloud.run(progress, on: machine, timeout: 60).stdout == "\(session) stopped\n")
+        // The machine shut down under Claude: its process id is all that's left.
+        _ = try await cloud.run("echo 1 > $HOME/.whattheport/\(session).pid; rm -f $HOME/.whattheport/\(session).exit", on: machine, timeout: 60)
+        #expect(try await cloud.run(progress, on: machine, timeout: 60).stdout == "\(session) stopped\n")
+        try await cloud.stop(machine)
+        // Stopping may be retried, so a stopped machine has to take it.
         try await cloud.stop(machine)
     }
 

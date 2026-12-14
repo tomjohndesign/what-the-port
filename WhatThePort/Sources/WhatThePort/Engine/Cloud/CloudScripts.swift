@@ -5,7 +5,8 @@ import Foundation
 ///
 /// The project goes to the same absolute path it has on the Mac, so the
 /// conversation's earlier tool calls and file paths still point at real files.
-/// Where `sudo` isn't allowed it falls back to `~/whattheport/<name>`.
+/// Where `sudo` isn't allowed it falls back to `~/whattheport/<that path>`, so
+/// two projects with the same folder name never share one.
 enum CloudScripts {
     /// Everything a hand-over keeps in the cloud user's home.
     static let stateFolder = "$HOME/.whattheport"
@@ -24,7 +25,6 @@ enum CloudScripts {
     /// installs Claude Code if the machine doesn't have it. Prints the
     /// project's path on its last line. `finish` sends what changed since.
     static func setup(handover: String, root: String, branch: String?, sessions: [(id: String, subpath: String)]) -> String {
-        let name = (root as NSString).lastPathComponent
         let inbox = inbox(handover)
         var lines = [
             "set -euo pipefail",
@@ -37,7 +37,7 @@ enum CloudScripts {
             "command -v claude >/dev/null || { echo 'Claude Code could not be installed' >&2; exit 3; }",
             // Same path as on the Mac when possible. Never use a shallow path such as / or /Users.
             "if [ \"$(printf %s \"$P\" | tr -cd / | wc -c)\" -lt 3 ] || ! { [ -w \"$P\" ] || { sudo -n mkdir -p \"$P\" && sudo -n chown \"$(id -u):$(id -g)\" \"$P\"; } 2>/dev/null; }; then",
-            "  P=\"$HOME/whattheport/\"\(Shell.quote(name))",
+            "  P=\"$HOME/whattheport/\"\(Shell.quote(String(root.drop { $0 == "/" })))",
             "fi",
             "mkdir -p \"$P\"",
             // Claude Code names project folders after the real path, without symlinks.
@@ -75,6 +75,11 @@ enum CloudScripts {
         return lines.joined(separator: "\n")
     }
 
+    /// A session's files in the state folder, quoted for the shell.
+    private static func stateFiles(_ session: String, _ extensions: [String]) -> String {
+        extensions.map { "\"\(stateFolder)/\"\(Shell.quote(session + "." + $0))" }.joined(separator: " ")
+    }
+
     /// The quick half, run once Claude has stopped on the Mac: applies what
     /// changed since `setup` to the project and the conversations, and files
     /// the token for `run`. `dropped` are conversations that finished on the
@@ -104,7 +109,7 @@ enum CloudScripts {
                 // Each session gets its own token file so `run` can delete it immediately upon launch.
                 "cp \"$IN/token\" \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID) && chmod 600 \"\(stateFolder)/token-\"\(quotedHandover)\"-\"\(quotedID)",
                 // Left from an earlier hand-over, these would be read as this one's.
-                "rm -f \"\(stateFolder)/\"\(quotedID)\".exit\" \"\(stateFolder)/\"\(quotedID)\".pid\"",
+                "rm -f \(stateFiles(session, ["pid", "exit", "log"])) && touch \(stateFiles(session, ["starting"]))",
             ]
         }
         for session in dropped where Shell.isSafeSessionID(session) { lines.append(removeConversation(session)) }
@@ -123,7 +128,7 @@ enum CloudScripts {
 
     /// Continues one conversation headless. Runs in the background until
     /// Claude finishes, hits its budget guardrail, or the Mac calls it back.
-    static func run(handover: String, session: String, directory: String,
+    static func run(handover: String, session: String, directory: String, byHand: Bool = false,
                     maxBudgetUSD: Int = defaultMaxBudgetUSD) -> String {
         let quotedHandover = Shell.quote(handover)
         let quotedSession = Shell.quote(session)
@@ -141,13 +146,14 @@ enum CloudScripts {
         # Ctrl-C as ignored, and collect couldn't stop it gently.
         DEFAULT_INT=""
         env --default-signal=INT true 2>/dev/null && DEFAULT_INT="env --default-signal=INT"
-        $DEFAULT_INT claude -p --resume \(quotedSession) \(Shell.quote(prompt)) \\
+        $DEFAULT_INT claude -p --resume \(quotedSession) \(Shell.quote(prompt(byHand: byHand))) \\
           --max-budget-usd \(max(maxBudgetUSD, 1)) \\
           --output-format stream-json --verbose --dangerously-skip-permissions \\
           > "\(stateFolder)/"\(quotedSession)".log" 2>&1 &
         # Collect stops Claude by this id. Matching command lines would also
         # match the collect script itself, which mentions the session.
         echo $! > "\(stateFolder)/"\(quotedSession)".pid"
+        rm -f "\(stateFolder)/"\(quotedSession)".starting"
         wait $!
         echo $? > "\(stateFolder)/"\(quotedSession)".exit"
         rm -f "\(stateFolder)/"\(quotedSession)".pid"
@@ -155,9 +161,57 @@ enum CloudScripts {
     }
 
     /// What Claude reads first in the cloud.
-    static let prompt = """
-    The laptop lid closed, so WhatThePort moved this conversation and the project to a cloud computer, at the same path where it could. Ignored files such as .env and node_modules stayed on the Mac, so install dependencies if you need them. Carry on with the task you were working on. Don't commit, push or open pull requests: when the lid opens, your changes go back to the Mac as uncommitted changes.
+    static func prompt(byHand: Bool) -> String {
+        """
+        \(byHand ? "I asked WhatThePort to move" : "The laptop lid closed, so WhatThePort moved") this conversation and the project to a cloud computer, at the same path where it could. Ignored files such as .env and node_modules stayed on the Mac, so install dependencies if you need them. Carry on with the task you were working on. Don't commit, push or open pull requests: when \(byHand ? "I bring this conversation back" : "the lid opens"), your changes go back to the Mac as uncommitted changes.
+        """
+    }
+
+    /// Bash `is_claude <pid>`: whether the process is running and is Claude. A
+    /// machine that shut down under Claude leaves its process id behind, and
+    /// after a restart that id can be anything, even the script that's asking.
+    /// So this looks at the program and its first arguments, not the whole
+    /// command line, where a script's own text would match.
+    private static let isClaude = """
+    is_claude() {
+      [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+      for W in $( { tr '\\0' '\\n' < "/proc/$1/cmdline" || ps -o args= -p "$1" | tr ' ' '\\n'; } 2>/dev/null | head -n 3 ); do
+        case "${W##*/}" in claude*) return 0;; esac
+      done
+      return 1
+    }
     """
+
+    /// Sets `PIDS` to the sessions' Claude processes that are still running.
+    private static func findClaude(_ sessions: [String], defineHelper: Bool = true) -> [String] {
+        (defineHelper ? [isClaude] : []) +
+        ["PIDS=$(for F in \(sessions.map { stateFiles($0, ["pid"]) }.joined(separator: " ")); do P=$(cat \"$F\" 2>/dev/null || true); if [ -n \"$P\" ] && is_claude \"$P\"; then echo \"$P\"; fi; done)"]
+    }
+
+    /// Prints `<session> working`, `<session> finished` or `<session> stopped`
+    /// for each session. Stopped without an exit code means the machine shut
+    /// down under Claude.
+    static func progress(sessions: [String]) -> String {
+        let ids = sessions.filter(Shell.isSafeSessionID).map(Shell.quote).joined(separator: " ")
+        return """
+        \(isClaude)
+        state() {
+          P=$(cat "$1.pid" 2>/dev/null)
+          if [ -n "$P" ] && is_claude "$P"; then echo working; return; fi
+          if [ -f "$1.exit" ]; then
+            if [ "$(cat "$1.exit")" = 0 ]; then echo finished; else echo stopped; fi
+          elif [ -n "$(find "$1.starting" -mmin -2 2>/dev/null)" ]; then echo working
+          else echo gone; fi
+        }
+        for S in \(ids); do
+          R=$(state "\(stateFolder)/$S")
+          # Claude may have exited a moment ago, with its exit code about to be written.
+          if [ "$R" = gone ]; then sleep 1; R=$(state "\(stateFolder)/$S"); fi
+          if [ "$R" = gone ]; then R=stopped; fi
+          echo "$S $R"
+        done
+        """
+    }
 
     /// How a conversation was doing in the cloud when it was collected.
     enum CloudState: String {
@@ -199,7 +253,6 @@ enum CloudScripts {
     static let moveFailedPrompt = """
     WhatThePort stopped you to move this conversation to a cloud computer, but the move didn't finish. You didn't run there and you're still on the Mac. Carry on with the task you were working on.
     """
-
     /// Stops Claude, deletes the OAuth token immediately, and packs the project's
     /// diff and conversations into one archive. Remote transcripts stay until
     /// `cleanup` runs after the Mac confirms download and apply, so retries never
@@ -218,18 +271,20 @@ enum CloudScripts {
         lines.append("rm -f \"\(stateFolder)/token-\"\(quotedHandover) \"\(stateFolder)/token-\"\(quotedHandover)-*")
         // Whether each Claude was still working or had finished on its own,
         // so the Mac knows whether to tell it to carry on or ask what it did.
+        if !safeSessions.isEmpty {
+            lines.append(isClaude)
+        }
         for session in safeSessions {
             let pid = "\"\(stateFolder)/\"\(Shell.quote(session + ".pid"))", exit = "\"\(stateFolder)/\"\(Shell.quote(session + ".exit"))"
             lines.append("for i in 1 2 3 4 5 6; do if [ -f \(pid) ] || [ -f \(exit) ]; then break; fi; sleep 0.5; done")
-            lines.append("if [ -f \(pid) ] && kill -0 \"$(cat \(pid))\" 2>/dev/null; then S=working; "
+            lines.append("if [ -f \(pid) ] && is_claude \"$(cat \(pid) 2>/dev/null || true)\"; then S=working; "
                          + "elif [ \"$(cat \(exit) 2>/dev/null || true)\" = 0 ]; then S=finished; elif [ -f \(pid) ] || [ -f \(exit) ]; then S=stopped; else S=unstarted; fi; "
                          + "echo $S > \"$OUT/claude/\"\(Shell.quote(session + ".state"))")
         }
         // Like Ctrl-C, so Claude closes its turn, then make sure.
         if !safeSessions.isEmpty {
             let pidFiles = safeSessions.map { "\"\(stateFolder)/\"\(Shell.quote($0 + ".pid"))" }.joined(separator: " ")
-            lines += [
-                "PIDS=$(cat \(pidFiles) 2>/dev/null || true)",
+            lines += findClaude(safeSessions, defineHelper: false) + [
                 "for P in $PIDS; do kill -INT \"$P\" 2>/dev/null || true; done",
                 "for i in 1 2 3 4 5 6; do L=0; for P in $PIDS; do kill -0 \"$P\" 2>/dev/null && L=1; done; [ $L = 0 ] && break; sleep 0.5; done",
                 "for P in $PIDS; do kill -KILL \"$P\" 2>/dev/null || true; done",
@@ -239,7 +294,8 @@ enum CloudScripts {
         lines += [
             "cd \(Shell.quote(project))",
             "git add -A",
-            "git diff --cached --binary whattheport-base > \"$OUT/changes.patch\"",
+            // A repository inside this one that moved too comes home on its own.
+            "git diff --cached --binary --ignore-submodules=all whattheport-base > \"$OUT/changes.patch\"",
         ]
         for session in safeSessions {
             lines += [
@@ -265,13 +321,18 @@ enum CloudScripts {
         ]
         if !safeSessions.isEmpty {
             let pidFiles = safeSessions.map { "\"\(stateFolder)/\"\(Shell.quote($0 + ".pid"))" }.joined(separator: " ")
-            lines += [
-                "PIDS=$(cat \(pidFiles) 2>/dev/null || true)",
+            lines += findClaude(safeSessions) + [
                 "for P in $PIDS; do kill -TERM \"$P\" 2>/dev/null || true; done",
                 "for P in $PIDS; do kill -KILL \"$P\" 2>/dev/null || true; done",
                 "rm -f \(pidFiles)",
             ]
-            lines += safeSessions.map(removeConversation)
+            for session in safeSessions {
+                lines += [
+                    // The log repeats the conversation.
+                    "rm -f \(stateFiles(session, ["log", "exit", "starting"]))",
+                    removeConversation(session),
+                ]
+            }
         }
         return lines.joined(separator: "\n")
     }

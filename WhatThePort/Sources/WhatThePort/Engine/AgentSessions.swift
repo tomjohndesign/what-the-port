@@ -90,8 +90,10 @@ final class AgentSessionResolver {
         var title: String?
         var directory: String?
         if let transcript {
-            title = Self.title(of: transcript)
-            directory = Self.firstValue(of: "cwd", in: Self.readHead(of: transcript, bytes: 256 * 1024))
+            // Titles are appended as the session goes, so the newest is near the end.
+            let head = Self.readHead(of: transcript, bytes: 256 * 1024)
+            title = Self.title(of: transcript, head: head)
+            directory = Self.firstValue(of: "cwd", in: head)
         }
         let created = transcript.flatMap { try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate }
         let session = AgentSession(kind: .claudeCode, id: id, title: title, transcript: transcript, startedAt: created, directory: directory)
@@ -136,10 +138,10 @@ final class AgentSessionResolver {
         return nil
     }
 
-    /// The conversation's title, as Claude Code last wrote it.
-    static func title(of transcript: URL) -> String? {
+    /// The conversation's title, as Claude Code last wrote it, or its first prompt.
+    static func title(of transcript: URL, head: String? = nil) -> String? {
         // Titles are appended as the session goes, so the newest is near the end.
-        let head = readHead(of: transcript, bytes: 256 * 1024)
+        let head = head ?? readHead(of: transcript, bytes: 256 * 1024)
         return lastTitle(in: readTail(of: transcript, bytes: 512 * 1024)) ?? lastTitle(in: head) ?? firstPrompt(in: head)
     }
 
