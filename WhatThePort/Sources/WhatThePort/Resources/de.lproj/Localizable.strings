@@ -461,3 +461,10 @@
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "Der Mac ging in den Ruhezustand, bevor das Projekt kopiert war. Claude macht deshalb hier weiter.";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "Das gespeicherte Claude-Code-Token ist unvollständig. Hol dir unter Einstellungen → Cloud ein neues.";
 "The saved token is incomplete. Get token makes a new one." = "Das gespeicherte Token ist unvollständig. „Token holen“ erstellt ein neues.";
+"Disk" = "Festplatte";
+"Size of %@" = "Größe von %@";
+"Measuring…" = "Wird gemessen …";
+"Workspace on disk · %@" = "Workspace auf der Festplatte · %@";
+"Workspaces" = "Workspaces";
+"Show disk usage in the list" = "Festplattenbelegung in der Liste anzeigen";
+"Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "Die Größe jedes Conductor- oder Pane-Workspace auf der Festplatte, unter seinem Arbeitsspeicher. Die Serverdetails zeigen sie immer.";

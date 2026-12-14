@@ -461,3 +461,10 @@
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "プロジェクトのコピーが終わる前に Mac がスリープしたため、Claude はここで続けます。";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "保存済みの Claude Code トークンが不完全です。設定 → クラウド で新しいトークンを取得してください。";
 "The saved token is incomplete. Get token makes a new one." = "保存済みのトークンが不完全です。「トークンを取得」で新しく作れます。";
+"Disk" = "ディスク";
+"Size of %@" = "%@ のサイズ";
+"Measuring…" = "計測中…";
+"Workspace on disk · %@" = "ワークスペースのディスク使用量 · %@";
+"Workspaces" = "ワークスペース";
+"Show disk usage in the list" = "リストにディスク使用量を表示";
+"Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "Conductor や Pane の各ワークスペースのサイズをメモリの下に表示します。サーバーの詳細には常に表示されます。";
