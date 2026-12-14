@@ -50,8 +50,11 @@ struct Handover: Codable, Identifiable, Equatable {
 
     var projectName: String { (snapshot.root as NSString).lastPathComponent }
 
+    /// Every session in this hand-over has finished or stopped in the cloud.
+    var allSessionsEnded: Bool { !sessions.isEmpty && sessions.allSatisfy { $0.ending != nil } }
+
     /// Claude is done in the cloud and the work is waiting to come home.
-    var hasEnded: Bool { state == .inCloud && !sessions.isEmpty && sessions.allSatisfy { $0.ending != nil } }
+    var hasEnded: Bool { state == .inCloud && allSessionsEnded }
 
     /// Whether opening the lid brings it back.
     var returnsWithLid: Bool { byHand != true || state == .failed }
@@ -183,11 +186,13 @@ final class CloudHandoverCenter: ObservableObject {
     /// A machine being shut down because everything on it has finished. Moves
     /// and returns wait for it rather than find the machine half stopped.
     private var stopping: Task<Void, Never>?
-    /// How often each machine with only finished work has been asked to stop,
-    /// by its id; `mostStopTries` once it has. Cleared when one may wake again.
-    private var stopTries: [String: Int] = [:]
-    /// Two hours of progress checks: a machine nobody stops ends by itself by then.
-    private static let mostStopTries = 60
+    private enum StopState { case trying(since: Date), stopped }
+    /// Stop progress for machines with only finished work, by id. Cleared when one may wake again.
+    private var stopStates: [String: StopState] = [:]
+    /// Two hours of stop retries: a machine nobody stops ends by itself by then.
+    private static let stopRetryWindow: TimeInterval = 2 * 60 * 60
+    /// Machines whose last hand-over was discarded while other work was moving.
+    private var pendingStops: [CloudMachine] = []
 
     /// Whether work is on its way to or from the cloud right now.
     var isMovingWork: Bool { work != nil }
@@ -324,8 +329,12 @@ final class CloudHandoverCenter: ObservableObject {
     /// Moves every working session, or only those in the projects at `roots`.
     /// Anything already in the cloud stays there.
     func handOver(reason: Reason, roots: Set<String>? = nil, completion: (() -> Void)? = nil) {
-        if reason == .sleeping, sleepsAt == nil { sleepsAt = Date().addingTimeInterval(env.sleepHold) }
+        startHandOver(reason: reason, roots: roots, manualRoots: [], completion: completion)
+    }
+
+    private func startHandOver(reason: Reason, roots: Set<String>?, manualRoots: Set<String>, completion: (() -> Void)?) {
         if work != nil {
+            if reason == .sleeping, sleepsAt == nil { sleepsAt = Date().addingTimeInterval(env.sleepHold) }
             // Sleep waits for whatever is on the move, whichever way it's going.
             if let completion { waiters.append(completion) }
             if reason == .manual {
@@ -341,6 +350,8 @@ final class CloudHandoverCenter: ObservableObject {
             }
             return
         }
+        // Never leave a stale sleep deadline behind when no move starts.
+        defer { if work == nil { sleepsAt = nil } }
         // A button works without the lid switch; the lid needs it.
         guard reason == .manual || env.isEnabled() else { completion?(); return }
         let sessions = env.candidates()
@@ -361,17 +372,21 @@ final class CloudHandoverCenter: ObservableObject {
         // macOS lets the app run while it holds this, then sleeps once it's released.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving agent sessions to the cloud")
         if let completion { waiters.append(completion) }
-        if reason != .sleeping { sleepsAt = nil }
+        if reason == .sleeping {
+            if sleepsAt == nil { sleepsAt = Date().addingTimeInterval(env.sleepHold) }
+        } else {
+            sleepsAt = nil
+        }
         work = Task { [weak self] in
-            await self?.performHandOver(sessions, roots: roots, reason: reason)
+            await self?.performHandOver(sessions, roots: roots, manualRoots: manualRoots, reason: reason)
             ProcessInfo.processInfo.endActivity(activity)
             self?.finishWork()
         }
     }
 
-    private func performHandOver(_ live: [LiveClaudeSession], roots: Set<String>?, reason: Reason) async {
+    private func performHandOver(_ live: [LiveClaudeSession], roots: Set<String>?, manualRoots: Set<String>, reason: Reason) async {
         await stopping?.value
-        stopTries = [:]
+        stopStates = [:]
         let kind = env.providerKind()
         let provider: CloudProvider
         let token: String
@@ -394,7 +409,8 @@ final class CloudHandoverCenter: ObservableObject {
         guard !groups.isEmpty else {
             if let blocked = chosen.keys.sorted().first {
                 if reason == .manual {
-                    problem = L10n.format("%@ is already in the cloud. Bring it back first.", (blocked as NSString).lastPathComponent)
+                    let existing = Self.replacedRoot(in: there, by: blocked) ?? blocked
+                    problem = L10n.format("%@ is already in the cloud. Bring it back first.", (existing as NSString).lastPathComponent)
                 }
             } else if roots != nil {
                 problem = L10n.text("No Claude Code session is working right now")
@@ -446,7 +462,8 @@ final class CloudHandoverCenter: ObservableObject {
                     let root = remaining.remove(at: index)
                     guard let sessions = groups[root] else { continue }
                     active.insert(root)
-                    tasks.addTask { (root, await self.move(root: root, sessions: sessions, to: machine, provider: provider, token: token, byHand: byHand)) }
+                    let rootByHand = byHand || manualRoots.contains(root)
+                    tasks.addTask { (root, await self.move(root: root, sessions: sessions, to: machine, provider: provider, token: token, byHand: rootByHand)) }
                 }
             }
             startReady()
@@ -651,15 +668,20 @@ final class CloudHandoverCenter: ObservableObject {
         save()
     }
 
+    /// The project in `roots` whose cloud folder would be emptied by unpacking `root`, if any.
+    nonisolated static func replacedRoot(in roots: [String], by root: String) -> String? {
+        roots.first { $0 == root || $0.hasPrefix(root + "/") }
+    }
+
     /// Whether moving the project at `root` would empty a folder in the cloud
     /// that one of `roots` is working in.
     nonisolated static func wouldReplace(_ roots: [String], with root: String) -> Bool {
-        roots.contains { $0 == root || $0.hasPrefix(root + "/") }
+        replacedRoot(in: roots, by: root) != nil
     }
 
     /// Whether anything on the machine still needs it running.
     private func isNeeded(_ machine: CloudMachine) -> Bool {
-        handovers.contains { $0.machine == machine && !$0.hasEnded }
+        handovers.contains { $0.machine == machine && !($0.allSessionsEnded && ($0.state == .inCloud || $0.state == .failed)) }
     }
 
     // MARK: - In the cloud
@@ -702,7 +724,11 @@ final class CloudHandoverCenter: ObservableObject {
             guard let provider = try? await env.makeProvider(machine.provider), work == nil, shouldStop(machine) else { continue }
             let stop = Task {
                 let stopped = (try? await provider.stop(machine)) != nil
-                stopTries[machine.id] = stopped ? Self.mostStopTries : stopTries[machine.id, default: 0] + 1
+                if stopped {
+                    stopStates[machine.id] = .stopped
+                } else if stopStates[machine.id] == nil {
+                    stopStates[machine.id] = .trying(since: Date())
+                }
             }
             stopping = stop
             await stop.value
@@ -712,7 +738,12 @@ final class CloudHandoverCenter: ObservableObject {
 
     /// Whether everything on the machine has finished but it may still be running.
     private func shouldStop(_ machine: CloudMachine) -> Bool {
-        !isNeeded(machine) && stopTries[machine.id, default: 0] < Self.mostStopTries
+        guard !isNeeded(machine) else { return false }
+        switch stopStates[machine.id] {
+        case nil: return true
+        case .stopped: return false
+        case .trying(let since): return Date().timeIntervalSince(since) < Self.stopRetryWindow
+        }
     }
 
     /// The sessions `CloudScripts.progress` says are done, and how.
@@ -840,8 +871,9 @@ final class CloudHandoverCenter: ObservableObject {
         attempted = []
         if let nextReason = leaveNext {
             leaveNext = nil
+            let queuedManual = moveNext
             moveNext = []
-            handOver(reason: nextReason)
+            startHandOver(reason: nextReason, roots: nil, manualRoots: queuedManual, completion: nil)
         }
         if work == nil, let matches = returnNext {
             returnNext = nil
@@ -854,6 +886,18 @@ final class CloudHandoverCenter: ObservableObject {
         }
         guard work == nil else { return }
         sleepsAt = nil
+        let idle = pendingStops.filter { !isNeeded($0) }
+        pendingStops = []
+        if !idle.isEmpty {
+            Task { [weak self] in
+                guard let self else { return }
+                for machine in idle where self.work == nil && !self.isNeeded(machine) {
+                    if let provider = try? await self.env.makeProvider(machine.provider) {
+                        try? await provider.stop(machine)
+                    }
+                }
+            }
+        }
         let done = waiters
         waiters = []
         done.forEach { $0() }
@@ -861,7 +905,7 @@ final class CloudHandoverCenter: ObservableObject {
 
     private func performReturn(_ ids: Set<String>) async {
         await stopping?.value
-        stopTries = [:]
+        stopStates = [:]
         attempted = ids
         var usedMachines: [CloudMachine] = []
         var cameBack = false
@@ -910,11 +954,13 @@ final class CloudHandoverCenter: ObservableObject {
         handover.state = .returning
         handover.error = nil
         update(handover)
+        var woke: CloudMachine?
         do {
             let provider = try await env.makeProvider(machine.provider)
             // Wi-Fi takes a few seconds to come back after waking. Never spin up a
             // blank sandbox during return (`allowCreate: false`).
             let awake = try await retrying { try await provider.wake(existing: machine, name: "whattheport", allowCreate: false) }
+            woke = awake
             let collect = try await provider.run(CloudScripts.collect(handover: handover.id, project: remoteRoot,
                                                                       sessions: handover.sessions.map(\.id)),
                                                  on: awake, timeout: 300)
@@ -931,7 +977,7 @@ final class CloudHandoverCenter: ObservableObject {
             update(handover)
             problem = error.localizedDescription
             env.announceReturnFailed(handover.projectName, error.localizedDescription)
-            return nil
+            return woke
         }
     }
 
@@ -1014,13 +1060,15 @@ final class CloudHandoverCenter: ObservableObject {
         if let machine = handover.machine {
             let handoverID = handover.id
             let sessionIDs = handover.sessions.map(\.id)
-            stopTries[machine.id] = nil
+            stopStates[machine.id] = nil
             Task { [weak self] in
                 guard let self else { return }
                 if let provider = try? await self.env.makeProvider(machine.provider) {
                     await self.runCleanupOrQueue(handoverID: handoverID, machine: machine, sessions: sessionIDs, provider: provider)
-                    if self.work == nil, !self.isNeeded(machine) {
-                        try? await provider.stop(machine)
+                    if self.work == nil {
+                        if !self.isNeeded(machine) { try? await provider.stop(machine) }
+                    } else if !self.pendingStops.contains(machine) {
+                        self.pendingStops.append(machine)
                     }
                 } else {
                     self.enqueueCleanup(handoverID: handoverID, machine: machine, sessions: sessionIDs)
@@ -1074,7 +1122,7 @@ final class CloudHandoverCenter: ObservableObject {
             } else {
                 guard let created = try? await env.makeProvider(item.machine.provider) else { continue }
                 provider = created
-                stopTries[item.machine.id] = nil
+                stopStates[item.machine.id] = nil
                 do {
                     targetMachine = try await provider.wake(existing: item.machine, name: "whattheport", allowCreate: false)
                 } catch CloudError.http(let status, _) where status == 404 {

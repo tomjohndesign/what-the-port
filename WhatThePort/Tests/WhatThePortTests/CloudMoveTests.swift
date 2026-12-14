@@ -120,6 +120,7 @@ private final class Mac {
     var working = true
     var tokenProblem: CloudError?
     var sleepHold: TimeInterval = 25
+    var switchOverTime: TimeInterval = 15
     /// A second chat working in the same project.
     var second: String?
     var pid: pid_t = 999
@@ -160,7 +161,7 @@ private final class Mac {
             terminateLocal: { self.terminated += $0 }, reopen: { self.reopened.append(($0, $3)) },
             playCue: { _ in }, recordUsage: {}, announceHandover: { _, _, _ in }, announceBlocked: { self.blocked.append($0) },
             announceNote: { self.notes.append($0) }, announceReturnFailed: { project, _ in self.returnFailures.append(project) },
-            rejectToken: { self.rejectedToken = true }, retryDelay: { _ in }, shouldReopen: { true }, sleepHold: sleepHold)
+            rejectToken: { self.rejectedToken = true }, retryDelay: { _ in }, shouldReopen: { true }, sleepHold: sleepHold, switchOverTime: switchOverTime)
     }
 
     func append(_ line: String) throws {
@@ -537,5 +538,43 @@ extension CloudHandoverTests {
         center.handOver(reason: .manual)
         await center.waitForIdle()
         #expect(provider.setupOrder == [Shell.quote(outerRoot), Shell.quote(innerRoot)])
+    }
+
+    /// Going to sleep with nothing working must never leave a stale deadline
+    /// that causes a later sleep-triggered hand-over to fail with outOfTime.
+    @Test @MainActor func sleepingWithNoWorkDoesNotPoisonNextSleepHandover() async throws {
+        let mac = try Mac(self)
+        mac.sleepHold = 4
+        mac.switchOverTime = 2
+        mac.working = false
+        mac.center.handOver(reason: .sleeping)
+        await mac.center.waitForIdle()
+        #expect(mac.center.handovers.isEmpty)
+
+        // Wait past the point where a leaked deadline from the first sleep
+        // would leave less than switchOverTime, then sleep with work.
+        try await Task.sleep(for: .milliseconds(2200))
+        mac.working = true
+        mac.center.handOver(reason: .sleeping)
+        await mac.center.waitForIdle()
+        #expect(mac.center.phase == .inCloud && mac.center.handovers.count == 1)
+        #expect(mac.blocked.isEmpty)
+    }
+
+    /// A failed return of a finished project still stops the cloud machine it woke.
+    @Test @MainActor func failedReturnOfFinishedWorkStillStopsMachine() async throws {
+        let mac = try Mac(self)
+        mac.center.handOver(reason: .manual, roots: [mac.root])
+        await mac.center.waitForIdle()
+        try await mac.cloud.waitForClaude()
+        await mac.center.checkProgress()
+        #expect(mac.center.handovers.first?.hasEnded == true)
+        #expect(mac.cloud.stops == 1)
+
+        mac.cloud.failCollect = true
+        mac.center.bringBack([mac.center.handovers[0].id])
+        await mac.center.waitForIdle()
+        #expect(mac.center.handovers.first?.state == .failed)
+        #expect(mac.cloud.stops == 2, "Waking the machine for a failed return of finished work must stop it again")
     }
 }

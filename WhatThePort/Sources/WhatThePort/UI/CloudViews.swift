@@ -21,9 +21,12 @@ struct CloudRows: View {
                 VStack(alignment: .leading, spacing: 0) {
                     CloudProblem(center: center, hideShownInNotes: true)
                     if !center.handovers.isEmpty || isStarting {
+                        let returnable = center.handovers.filter { $0.state == .inCloud || $0.state == .failed }
                         CloudSectionHeader(title: L10n.text("In the cloud"),
                                            detail: (center.handovers.first?.machine?.provider ?? CloudHandoverCenter.providerKind).name,
-                                           action: center.handovers.count > 1 ? L10n.text("Bring all back") : nil) { center.bringBack() }
+                                           action: returnable.count > 1 ? L10n.text("Bring all back") : nil) {
+                            center.bringBack(Set(returnable.map(\.id)))
+                        }
                         if center.handovers.count > maxVisibleRows {
                             ScrollView { rows }.frame(height: CGFloat(maxVisibleRows) * 52)
                         } else {
@@ -166,16 +169,20 @@ struct CloudPage: View {
         local.projects.filter { project in !center.handovers.contains { $0.state == .leaving && $0.snapshot.root == project.root } }
     }
 
-    private func isBlocked(_ project: MovableProject) -> Bool {
-        CloudHandoverCenter.wouldReplace(center.handovers.map(\.snapshot.root), with: project.root)
+    private func blockedBy(_ project: MovableProject) -> String? {
+        CloudHandoverCenter.replacedRoot(in: center.handovers.map(\.snapshot.root), by: project.root)
+            .map { ($0 as NSString).lastPathComponent }
     }
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
             CloudProblem(center: center)
             if !center.handovers.isEmpty {
+                let returnable = center.handovers.filter { $0.state == .inCloud || $0.state == .failed }
                 CloudSectionHeader(title: L10n.text("In the cloud"),
-                                   action: center.handovers.count > 1 ? L10n.text("Bring all back") : nil) { center.bringBack() }
+                                   action: returnable.count > 1 ? L10n.text("Bring all back") : nil) {
+                    center.bringBack(Set(returnable.map(\.id)))
+                }
                 ForEach(center.handovers) { CloudRow(handover: $0, center: center) }
                 Text(L10n.text("Bring a session back before you continue it on this Mac."))
                     .font(Theme.caption).foregroundStyle(Theme.text3)
@@ -184,12 +191,12 @@ struct CloudPage: View {
                     .padding(.vertical, 6)
             }
             if !here.isEmpty {
-                let movable = here.filter { !isBlocked($0) && !center.isMoving($0.root) && !center.isWaitingToMove($0.root) }
+                let movable = here.filter { blockedBy($0) == nil && !center.isMoving($0.root) && !center.isWaitingToMove($0.root) }
                 CloudSectionHeader(title: L10n.text("Working on this Mac"),
                                    action: movable.count > 1 ? L10n.text("Move all") : nil) {
                     center.handOver(reason: .manual, roots: Set(movable.map(\.root)))
                 }
-                ForEach(here) { LocalRow(project: $0, isBlocked: isBlocked($0), center: center) }
+                ForEach(here) { LocalRow(project: $0, blockedBy: blockedBy($0), center: center) }
             }
             if center.handovers.isEmpty, here.isEmpty {
                 Text(L10n.text("No Claude Code session is working right now"))
@@ -286,12 +293,12 @@ private struct CloudRow: View {
 /// One project on this Mac.
 private struct LocalRow: View {
     let project: MovableProject
-    let isBlocked: Bool
+    let blockedBy: String?
     @ObservedObject var center: CloudHandoverCenter
 
     var body: some View {
         CloudProjectRow(titles: project.sessions.map { $0.title ?? project.name }, status: .working, caption: caption) {
-            if !isBlocked, !isBusy {
+            if blockedBy == nil, !isBusy {
                 Button(L10n.text("Move to cloud")) { center.handOver(reason: .manual, roots: [project.root]) }.buttonStyle(PillButtonStyle())
             }
         }
@@ -300,7 +307,7 @@ private struct LocalRow: View {
     private var isBusy: Bool { center.isMoving(project.root) || center.isWaitingToMove(project.root) }
 
     private var caption: String {
-        if isBlocked { return L10n.format("%@ is already in the cloud. Bring it back first.", project.name) }
+        if let blockedBy { return L10n.format("%@ is already in the cloud. Bring it back first.", blockedBy) }
         guard isBusy else { return project.name }
         // Projects copy before Claude stops on the Mac; show which are copying now.
         let detail: String
