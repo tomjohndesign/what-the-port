@@ -96,6 +96,10 @@ protocol CloudProvider: Sendable {
     /// Unpacks a gzipped tarball into `directory`, creating it.
     func upload(archive: Data, into directory: String, on machine: CloudMachine) async throws
 
+    /// Unpacks a tarball like `upload`, then runs `script`. A provider that can
+    /// do both in one round trip saves seconds the Mac may not have.
+    func upload(archive: Data, into directory: String, then script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult
+
     /// Reads one file, bounded by `CloudHTTP.maxDownloadBytes`.
     func download(_ path: String, from machine: CloudMachine) async throws -> Data
 
@@ -104,6 +108,11 @@ protocol CloudProvider: Sendable {
 }
 
 extension CloudProvider {
+    func upload(archive: Data, into directory: String, then script: String, on machine: CloudMachine, timeout: Int) async throws -> CloudCommandResult {
+        try await upload(archive: archive, into: directory, on: machine)
+        return try await run(script, on: machine, timeout: timeout)
+    }
+
     func wake(existing: CloudMachine?, name: String) async throws -> CloudMachine {
         try await wake(existing: existing, name: name, allowCreate: true)
     }
@@ -112,6 +121,12 @@ extension CloudProvider {
 enum CloudError: LocalizedError {
     case missingCredentials(CloudProviderKind)
     case missingClaudeToken
+    case damagedClaudeToken
+    case rejectedClaudeToken
+    /// The Mac was about to sleep before the project had been copied.
+    case outOfTime
+    /// The Mac slept, or the app quit, after Claude had stopped to move.
+    case interruptedBySleep
     case http(status: Int, message: String)
     case unexpectedResponse(String)
     case transient(String)
@@ -137,6 +152,14 @@ enum CloudError: LocalizedError {
                                    : L10n.format("Add your %@ key in Settings → Cloud.", kind.name)
         case .missingClaudeToken:
             return L10n.text("Add a Claude Code token in Settings → Cloud.")
+        case .damagedClaudeToken:
+            return L10n.text("The saved Claude Code token is incomplete. Get a new one in Settings → Cloud.")
+        case .rejectedClaudeToken:
+            return L10n.text("Claude Code didn't accept the saved token. Get a new one in Settings → Cloud.")
+        case .interruptedBySleep:
+            return L10n.text("The Mac went to sleep before Claude could start in the cloud.")
+        case .outOfTime:
+            return L10n.text("The Mac went to sleep before the project was copied, so Claude carries on here.")
         case .http(let status, let message): return status == 401 || status == 403
             ? L10n.text("The cloud provider didn't accept the key.")
             : "HTTP \(status): \(message)"

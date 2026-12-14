@@ -92,19 +92,13 @@ final class AgentSessionResolver {
         if let transcript {
             // Titles are appended as the session goes, so the newest is near the end.
             let head = Self.readHead(of: transcript, bytes: 256 * 1024)
-            title = Self.claudeTitle(of: transcript, head: head)
+            title = Self.title(of: transcript, head: head)
             directory = Self.firstValue(of: "cwd", in: head)
         }
         let created = transcript.flatMap { try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate }
         let session = AgentSession(kind: .claudeCode, id: id, title: title, transcript: transcript, startedAt: created, directory: directory)
         claudeCache[id] = (session, Date())
         return session
-    }
-
-    /// What the session is about: the title it was given, or its first prompt.
-    static func claudeTitle(of transcript: URL, head: String? = nil) -> String? {
-        let head = head ?? readHead(of: transcript, bytes: 256 * 1024)
-        return lastTitle(in: readTail(of: transcript, bytes: 512 * 1024)) ?? lastTitle(in: head) ?? firstPrompt(in: head)
     }
 
     /// Claude Code keeps `~/.claude/sessions/<pid>.json` up to date with each
@@ -142,6 +136,13 @@ final class AgentSessionResolver {
             if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
         }
         return nil
+    }
+
+    /// The conversation's title, as Claude Code last wrote it, or its first prompt.
+    static func title(of transcript: URL, head: String? = nil) -> String? {
+        // Titles are appended as the session goes, so the newest is near the end.
+        let head = head ?? readHead(of: transcript, bytes: 256 * 1024)
+        return lastTitle(in: readTail(of: transcript, bytes: 512 * 1024)) ?? lastTitle(in: head) ?? firstPrompt(in: head)
     }
 
     private static func lastTitle(in text: String) -> String? {

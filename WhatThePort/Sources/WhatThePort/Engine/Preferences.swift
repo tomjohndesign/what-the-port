@@ -44,6 +44,8 @@ enum Preferences {
     static let linkCodex = "integrations.codex"
     static let linkConductor = "integrations.conductor"
     static let linkPane = "integrations.pane"
+    /// Each Conductor or Pane workspace's size under its memory in the list.
+    static let workspaceDiskInList = "integrations.workspaceDiskInList"
     static let showBranches = "integrations.branches"
     static let showBranchPrefixes = "integrations.branchPrefixes"
     static let showContainers = "integrations.containers"
@@ -61,6 +63,8 @@ enum Preferences {
     static let cloudClosingAngle = "cloud.closingAngle"
     /// Open each session in the terminal again when it comes back.
     static let cloudReopen = "cloud.reopen"
+    /// When the token Claude Code refused in the cloud was saved.
+    static let cloudRejectedToken = "cloud.rejectedToken"
     /// A chime (and a trackpad tap) as work leaves and comes back.
     static let cloudSound = "cloud.sound"
 
@@ -106,6 +110,7 @@ enum Preferences {
             linkCodex: true,
             linkConductor: true,
             linkPane: true,
+            workspaceDiskInList: false,
             tipReminder: true,
             showBranches: true,
             showBranchPrefixes: false,

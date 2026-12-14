@@ -288,6 +288,7 @@ final class ScanEngine: @unchecked Sendable {
                 startedAt: root.startTime,
                 project: project,
                 conductorWorkspace: config.linkConductor ? environment["CONDUCTOR_WORKSPACE_NAME"] : nil,
+                conductorWorkspacePath: config.linkConductor ? environment["CONDUCTOR_WORKSPACE_PATH"] : nil,
                 paneWorkspace: config.linkPane ? PaneWorkspace(environment: environment) : nil,
                 agent: agents.resolve(environment: environment, cwd: cwd, claude: config.linkClaude, codex: config.linkCodex),
                 processes: nodes,

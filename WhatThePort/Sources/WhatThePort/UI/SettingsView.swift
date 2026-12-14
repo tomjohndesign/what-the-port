@@ -356,6 +356,7 @@ private struct IntegrationsPane: View {
     @AppStorage(Preferences.linkCodex) private var codex = true
     @AppStorage(Preferences.linkConductor) private var conductor = true
     @AppStorage(Preferences.linkPane) private var pane = true
+    @AppStorage(Preferences.workspaceDiskInList) private var diskInList = false
     @AppStorage(Preferences.showBranches) private var branches = true
     @AppStorage(Preferences.showBranchPrefixes) private var branchPrefixes = false
     @AppStorage(Preferences.showContainers) private var containers = true
@@ -377,6 +378,12 @@ private struct IntegrationsPane: View {
                 Toggle(isOn: $pane) {
                     SettingLabel("Pane", caption: ToolDetection.pane ? L10n.text("Link servers to the terminal that started them") : L10n.text("Not installed"))
                 }
+            }
+            Section(L10n.text("Workspaces")) {
+                Toggle(isOn: $diskInList) {
+                    SettingLabel(L10n.text("Show disk usage in the list"), caption: L10n.text("Each Conductor or Pane workspace’s size, under its memory. Server details always show it."))
+                }
+                .disabled(!conductor && !pane)
             }
             Section("Git") {
                 Toggle(L10n.text("Show branch names"), isOn: $branches)

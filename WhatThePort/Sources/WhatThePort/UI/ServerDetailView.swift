@@ -5,12 +5,14 @@ struct ServerDetailView: View {
     let server: Server
     @ObservedObject var monitor: ServerMonitor
     @ObservedObject var github: GitHubLookup
+    @ObservedObject var disk: WorkspaceDisk
     let back: () -> Void
 
     init(server: Server, monitor: ServerMonitor, back: @escaping () -> Void) {
         self.server = server
         self.monitor = monitor
         self.github = monitor.github
+        self.disk = monitor.disk
         self.back = back
     }
 
@@ -32,7 +34,10 @@ struct ServerDetailView: View {
             SectionDivider()
             footer
         }
-        .onAppear { github.refresh(server, maxAge: 30) }
+        .onAppear {
+            github.refresh(server, maxAge: 30)
+            disk.refresh(server, maxAge: 60)
+        }
     }
 
     // MARK: - Header
@@ -145,6 +150,16 @@ struct ServerDetailView: View {
         }
         if let workspace = server.paneWorkspace {
             rows.append(InfoRow(label: L10n.text("Workspace"), tooltip: "Pane · \(workspace.name)") { Text("Pane · \(workspace.name)").font(Theme.body).foregroundStyle(Theme.text2) })
+        }
+        if let path = server.workspacePath, disk.size(for: server) != nil || disk.isMeasuring(server) {
+            let folder = (path as NSString).abbreviatingWithTildeInPath
+            rows.append(InfoRow(label: L10n.text("Disk"), tooltip: L10n.format("Size of %@", folder)) {
+                if let size = disk.size(for: server) {
+                    Text(WorkspaceDisk.format(size)).font(Theme.mono).foregroundStyle(Theme.text2)
+                } else {
+                    DotSpinner(size: 10, color: Theme.text2).help(L10n.text("Measuring…"))
+                }
+            })
         }
         if server.agent != nil || server.project.branch != nil, let folder = folderText {
             rows.append(InfoRow(label: L10n.text("Folder"), tooltip: server.cwd) { Text(folder).font(Theme.mono).foregroundStyle(Theme.text2) })

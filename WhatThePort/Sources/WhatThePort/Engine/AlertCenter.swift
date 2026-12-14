@@ -180,22 +180,31 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-blocked", content: content, trigger: nil))
     }
 
-    /// Cloud: a project's work came back as the lid opened.
-    func announceReturn(project: String, outcome: ProjectSnapshot.Outcome, inConductor: Bool) {
+    /// Cloud: a conversation came back, or was stopped and couldn't move.
+    /// Clicking it opens the conversation, like its card in the popover.
+    func announce(_ note: CloudNote) {
         guard isAvailable else { return }
         let content = UNMutableNotificationContent()
-        content.title = L10n.format("%@ is back from the cloud", project)
-        switch outcome {
-        case .unchanged:
-            content.body = L10n.text("No files changed.")
-        case .applied(let files):
-            content.body = L10n.format("Files changed: %d. They're in your project as uncommitted changes.", files)
-        case .branch(let name, let files):
-            content.body = L10n.format("You edited the project meanwhile, so the cloud's changes are on branch %1$@. Files changed: %2$d.", name, files)
-        }
-        // Conductor's chat doesn't show the cloud's turns, but Claude reads them when the chat continues.
-        if inConductor { content.body += " " + L10n.text("Send any message in Conductor to continue.") }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-return-\(project)", content: content, trigger: nil))
+        content.title = note.headline
+        if let title = note.title { content.subtitle = title }
+        // What to do comes first: macOS cuts long notifications short.
+        var lines: [String] = []
+        if note.harness == .conductor { lines.append(L10n.text("Click to open the chat, then paste to carry on.")) }
+        if let message = note.plainMessage { lines.append(message.count > 160 ? message.prefix(160).trimmingCharacters(in: .whitespaces) + "…" : message) }
+        if let changes = note.changes { lines.append(changes) }
+        content.body = lines.joined(separator: "\n")
+        content.userInfo = ["announcement": "cloud-note", "note": note.id]
+        content.threadIdentifier = "cloud"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-note-\(note.id)", content: content, trigger: nil))
+    }
+
+    /// Cloud: the lid opened but a project's work couldn't be fetched yet.
+    func announceReturnFailed(project: String, reason: String) {
+        guard isAvailable else { return }
+        let content = UNMutableNotificationContent()
+        content.title = L10n.text("Some work couldn't come back")
+        content.body = "\(project): \(reason)"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cloud-return-failed-\(project)", content: content, trigger: nil))
     }
 
     /// Tells people who updated to 2.5 about `wtp`, once. New installs meet it in
@@ -316,6 +325,7 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let port = response.notification.request.content.userInfo["port"] as? Int
         let announcement = response.notification.request.content.userInfo["announcement"] as? String
+        let noteID = response.notification.request.content.userInfo["note"] as? String
         let action = response.actionIdentifier
         Task { @MainActor in
             if announcement == "update" {
@@ -324,6 +334,9 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
             } else if announcement == "tip" {
                 // The tip jar is the reminder's main action, so a click on it goes there too.
                 if action == Action.share { self.share() } else { NSWorkspace.shared.open(FeedbackLink.tip) }
+            } else if announcement == "cloud-note" {
+                let cloud = CloudHandoverCenter.shared
+                if let note = cloud.notes.first(where: { $0.id == noteID }), note.canOpen { cloud.open(note) } else { StatusItemOpener.open() }
             } else if announcement != nil {
                 self.openSettings?()
             } else {

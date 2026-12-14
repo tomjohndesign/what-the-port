@@ -17,8 +17,15 @@ struct Handover: Codable, Identifiable, Equatable {
         var handle: String?
         /// Missing in hand-overs saved before Conductor support: terminal.
         var harness: AgentHarness? = nil
+        /// The Conductor chat to open when it's back.
+        var conductorChat: ConductorChat? = nil
         /// How Claude's run in the cloud ended, or nil while it's working.
         var ending: Ending? = nil
+
+        func leaving(transcriptBytes: Int) -> Session {
+            Session(id: id, title: title, directory: directory, subpath: subpath, transcript: transcript, transcriptBytes: transcriptBytes,
+                    handle: handle, harness: harness, conductorChat: conductorChat, ending: ending)
+        }
     }
 
     enum Ending: String, Codable {
@@ -59,19 +66,28 @@ struct CloudEnvironment {
     var providerKind: () -> CloudProviderKind
     var makeProvider: (CloudProviderKind) async throws -> CloudProvider
     var claudeToken: () -> String?
-    var hasClaudeToken: () -> Bool
+    /// Why the saved Claude Code token can't be used, or nil when it can.
+    var tokenProblem: () -> CloudError?
     var candidates: () -> [LiveClaudeSession]
     var transcriptFor: (String, String) -> URL?
     var terminateLocal: ([pid_t]) async -> Void
-    var reopen: (String, String, AgentHarness) -> Void
+    /// Session, folder, app and the message to send it.
+    var reopen: (String, String, AgentHarness, String?) -> Void
     var playCue: (CloudCue.Kind) -> Void
     var recordUsage: () -> Void
     /// How many sessions moved, where to, and whether it was by hand.
     var announceHandover: (Int, String, Bool) -> Void
     var announceBlocked: (String) -> Void
-    var announceReturn: (String, ProjectSnapshot.Outcome, Bool) -> Void
+    var announceNote: (CloudNote) -> Void
+    var announceReturnFailed: (String, String) -> Void
+    var rejectToken: () -> Void
     var retryDelay: (Double) async -> Void
     var shouldReopen: () -> Bool
+    /// How long macOS waits before it sleeps once it's said so, and how much
+    /// of that switching one project over needs: stopping Claude, sending
+    /// what changed since the copy and starting Claude there.
+    var sleepHold: TimeInterval = LidMonitor.sleepHold
+    var switchOverTime: TimeInterval = 15
 
     @MainActor
     static var live: CloudEnvironment {
@@ -88,17 +104,19 @@ struct CloudEnvironment {
                 let credentials = CloudCredentials.load()
                 return try await Task.detached { try kind.provider(credentials: credentials) }.value
             },
-            claudeToken: { CloudKeychain.read(.claude) },
-            hasClaudeToken: { CloudKeychain.has(.claude) },
+            claudeToken: { ClaudeToken.read() },
+            tokenProblem: { ClaudeToken.state.problem },
             candidates: { LiveAgentSessions.claude().filter { $0.harness.canMove && $0.busy } },
             transcriptFor: { ClaudeTranscripts.transcript(for: $0, directory: $1) },
             terminateLocal: { pids in await CloudHandoverCenter.interrupt(pids) },
-            reopen: { id, directory, harness in CloudHandoverCenter.reopen(sessionID: id, directory: directory, harness: harness) },
+            reopen: { CloudHandoverCenter.reopen(sessionID: $0, directory: $1, harness: $2, prompt: $3) },
             playCue: { CloudCue.play($0) },
             recordUsage: { Usage.record(.cloudHandover) },
             announceHandover: { AlertCenter.shared.announceHandover(count: $0, provider: $1, byHand: $2) },
             announceBlocked: { AlertCenter.shared.announceHandoverBlocked($0) },
-            announceReturn: { AlertCenter.shared.announceReturn(project: $0, outcome: $1, inConductor: $2) },
+            announceNote: { AlertCenter.shared.announce($0) },
+            announceReturnFailed: { AlertCenter.shared.announceReturnFailed(project: $0, reason: $1) },
+            rejectToken: { ClaudeToken.reject() },
             retryDelay: { await cloudPause($0) },
             shouldReopen: { UserDefaults.standard.bool(forKey: Preferences.cloudReopen) }
         )
@@ -129,6 +147,8 @@ final class CloudHandoverCenter: ObservableObject {
     @Published private(set) var step: Step?
     /// The last thing that went wrong, shown in Settings and the popover.
     @Published private(set) var problem: String?
+    /// What happened to each conversation, until it's opened or dismissed. Newest first.
+    @Published private(set) var notes: [CloudNote] = []
     /// Set while Settings → Cloud rehearses closing the lid: the lid does
     /// nothing real, so trying it out never moves a session.
     @Published var rehearsing = false
@@ -145,14 +165,18 @@ final class CloudHandoverCenter: ObservableObject {
     /// The projects to bring back: the lid opened, or someone pressed a button.
     @Published private var returnNext: ((Handover) -> Bool)?
     /// The lid closed while a chosen project was moving: take the rest after.
-    private var leaveNext = false
+    private var leaveNext: Reason?
     /// Projects picked by hand to move after the current one.
     @Published private var moveNext: Set<String> = []
     /// Roots of the projects being moved right now; nil while not moving, or
     /// when everything that's working is going.
     @Published private(set) var movingRoots: Set<String>?
+    /// Roots whose files are being copied to the cloud while Claude still works locally.
+    @Published private(set) var copyingRoots: Set<String> = []
     /// What the last return tried, so a queued one doesn't try it again.
     private var attempted: Set<String> = []
+    /// When macOS stops waiting for a hand-over, once it's said it will sleep.
+    private var sleepsAt: Date?
     private var progressTimer: Timer?
     private var checkedProgressAt = Date.distantPast
     private var checkingProgress = false
@@ -177,18 +201,20 @@ final class CloudHandoverCenter: ObservableObject {
     struct PendingCleanup: Codable, Equatable {
         let handoverID: String
         let machine: CloudMachine
-        let sessions: [String]
+        var sessions: [String]
     }
 
     private struct SavedState: Codable {
         var machines: [String: CloudMachine]
         var handovers: [Handover]
         var pendingCleanups: [PendingCleanup]
+        var notes: [CloudNote]
 
-        init(machines: [String: CloudMachine], handovers: [Handover], pendingCleanups: [PendingCleanup] = []) {
+        init(machines: [String: CloudMachine], handovers: [Handover], pendingCleanups: [PendingCleanup] = [], notes: [CloudNote] = []) {
             self.machines = machines
             self.handovers = handovers
             self.pendingCleanups = pendingCleanups
+            self.notes = notes
         }
 
         init(from decoder: Decoder) throws {
@@ -196,6 +222,7 @@ final class CloudHandoverCenter: ObservableObject {
             machines = try container.decode([String: CloudMachine].self, forKey: .machines)
             handovers = try container.decode([Handover].self, forKey: .handovers)
             pendingCleanups = (try? container.decodeIfPresent([PendingCleanup].self, forKey: .pendingCleanups)) ?? []
+            notes = (try? container.decodeIfPresent([CloudNote].self, forKey: .notes)) ?? []
         }
     }
 
@@ -204,6 +231,7 @@ final class CloudHandoverCenter: ObservableObject {
         if let data = try? Data(contentsOf: env.stateURL), let saved = try? JSONDecoder().decode(SavedState.self, from: data) {
             machines = saved.machines
             pendingCleanups = saved.pendingCleanups
+            notes = saved.notes.filter { $0.date > Date().addingTimeInterval(-Self.noteLifetime) }
             // Any handover stuck in `.returning` from a prior crash must be
             // reset to `.inCloud` so relaunch recovery and UI controls never wedge.
             var recovered = false
@@ -281,8 +309,7 @@ final class CloudHandoverCenter: ObservableObject {
     static func missingSetup() -> String? {
         let kind = providerKind
         do { _ = try kind.provider(credentials: .load()) } catch { return error.localizedDescription }
-        if !CloudKeychain.has(.claude) { return L10n.text("Add a Claude Code token in Settings → Cloud.") }
-        return nil
+        return ClaudeToken.state.problem?.localizedDescription
     }
 
     /// Claude Code sessions in a terminal or Conductor that are working right now.
@@ -297,6 +324,7 @@ final class CloudHandoverCenter: ObservableObject {
     /// Moves every working session, or only those in the projects at `roots`.
     /// Anything already in the cloud stays there.
     func handOver(reason: Reason, roots: Set<String>? = nil, completion: (() -> Void)? = nil) {
+        if reason == .sleeping, sleepsAt == nil { sleepsAt = Date().addingTimeInterval(env.sleepHold) }
         if work != nil {
             // Sleep waits for whatever is on the move, whichever way it's going.
             if let completion { waiters.append(completion) }
@@ -307,7 +335,9 @@ final class CloudHandoverCenter: ObservableObject {
                 // avoiding a bounce race after a brief reopen.
                 returnNext = nil
                 // What's moving may leave other sessions behind on the Mac.
-                if env.isEnabled(), phase == .returning || movingRoots != nil { leaveNext = true }
+                if env.isEnabled(), phase == .returning || movingRoots != nil {
+                    leaveNext = leaveNext == .sleeping ? .sleeping : reason
+                }
             }
             return
         }
@@ -319,8 +349,7 @@ final class CloudHandoverCenter: ObservableObject {
             completion?()
             return
         }
-        if !env.hasClaudeToken() {
-            let missing = CloudError.missingClaudeToken.localizedDescription
+        if let missing = env.tokenProblem()?.localizedDescription {
             problem = missing
             if reason != .manual { env.announceBlocked(missing) }
             completion?()
@@ -332,6 +361,7 @@ final class CloudHandoverCenter: ObservableObject {
         // macOS lets the app run while it holds this, then sleeps once it's released.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving agent sessions to the cloud")
         if let completion { waiters.append(completion) }
+        if reason != .sleeping { sleepsAt = nil }
         work = Task { [weak self] in
             await self?.performHandOver(sessions, roots: roots, reason: reason)
             ProcessInfo.processInfo.endActivity(activity)
@@ -390,104 +420,235 @@ final class CloudHandoverCenter: ObservableObject {
             save()
         } catch {
             fail(error)
+            if reason != .manual { env.announceBlocked(error.localizedDescription) }
             return
         }
+        // Before anything starts: an old clean-up stops Claude in its
+        // sessions, which may be the ones moving now.
+        await drainPendingCleanups(preferring: (machine, provider))
 
-        var started: [Handover] = []
-        // A repository inside another goes second, after the outer one's folder is emptied.
-        for (root, sessions) in groups.sorted(by: { $0.key < $1.key }) {
-            let id = String(UUID().uuidString.prefix(8)).lowercased()
-            let resolvedRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
-            // Validate transcripts before touching local Claude so sessions we
-            // can't move are never interrupted.
-            let matched: [(session: LiveClaudeSession, transcript: URL, subpath: String)] = sessions.compactMap { session in
-                guard Shell.isSafeSessionID(session.sessionID),
-                      let transcript = env.transcriptFor(session.sessionID, session.directory) else { return nil }
-                let resolvedDir = URL(fileURLWithPath: session.directory).resolvingSymlinksInPath().path
-                let subpath: String
-                if resolvedDir == resolvedRoot {
-                    subpath = ""
-                } else if resolvedDir.hasPrefix(resolvedRoot + "/") {
-                    subpath = String(resolvedDir.dropFirst(resolvedRoot.count + 1))
-                } else {
-                    subpath = ""
+        // Small projects first, so one large one can't keep the rest from
+        // leaving before the Mac sleeps. A repository inside another waits for
+        // the outer one, so unpacking the outer never empties the inner's folder.
+        let roots = Array(groups.keys)
+        let sizes = await Task.detached { Dictionary(uniqueKeysWithValues: roots.map { ($0, ProjectSnapshot.size(of: $0)) }) }.value
+        var remaining = roots.sorted { (sizes[$0] ?? 0, $0) < (sizes[$1] ?? 0, $1) }
+        var active: Set<String> = []
+        var moves: [Move] = []
+        let byHand = reason == .manual
+        await withTaskGroup(of: (String, Move).self) { tasks in
+            func startReady() {
+                while active.count < Self.copiesAtOnce,
+                      let index = remaining.firstIndex(where: { root in
+                          !remaining.contains(where: { root.hasPrefix($0 + "/") }) &&
+                          !active.contains(where: { root.hasPrefix($0 + "/") })
+                      }) {
+                    let root = remaining.remove(at: index)
+                    guard let sessions = groups[root] else { continue }
+                    active.insert(root)
+                    tasks.addTask { (root, await self.move(root: root, sessions: sessions, to: machine, provider: provider, token: token, byHand: byHand)) }
                 }
-                return (session, transcript, subpath)
             }
-            guard !matched.isEmpty else { continue }
-
-            // Stop this repo's local Claude copies cleanly before snapshotting so
-            // transcripts and working files are quiescent (avoiding SIGSTOP job-control
-            // suspension in shells and frozen processes on crash).
-            await env.terminateLocal(matched.map(\.session.pid))
-
-            var uploadedToRemote = false
-            let movedIDs = matched.map(\.session.sessionID)
-            do {
-                let snapshot = try await Task.detached { try ProjectSnapshot.take(root: root, id: id) }.value
-                let moved: [Handover.Session] = matched.map { item in
-                    let bytes = (try? FileManager.default.attributesOfItem(atPath: item.transcript.path)[.size] as? Int) ?? 0
-                    return Handover.Session(id: item.session.sessionID,
-                                            title: AgentSessionResolver.claudeTitle(of: item.transcript) ?? item.session.name, directory: item.session.directory,
-                                            subpath: item.subpath, transcript: item.transcript.path, transcriptBytes: bytes,
-                                            handle: nil, harness: item.session.harness)
-                }
-                // Persist `machine` BEFORE upload so a crash mid-handover can still
-                // clean up the remote sandbox and token on relaunch.
-                var handover = Handover(id: id, startedAt: Date(), machine: machine, snapshot: snapshot, remoteRoot: nil,
-                                        sessions: moved, state: .leaving, error: nil, byHand: reason == .manual ? true : nil)
-                handovers.append(handover)
-                save()
-                let pending = handover
-                step = .copying(project: (root as NSString).lastPathComponent)
-                let bundle = try await Task.detached { try Self.bundle(for: pending, token: token) }.value
-                uploadedToRemote = true
-                try await provider.upload(archive: bundle, into: CloudScripts.inbox(id), on: machine)
-                let setup = try await provider.run(CloudScripts.setup(handover: id, root: root, branch: snapshot.branch,
-                                                                      sessions: moved.map { ($0.id, $0.subpath) }),
-                                                   on: machine, timeout: 300)
-                guard setup.succeeded, let remoteRoot = setup.stdout.split(separator: "\n").last.map(String.init), remoteRoot.hasPrefix("/") else {
-                    throw CloudError.commandFailed(String(setup.output.suffix(400)))
-                }
-                handover.remoteRoot = remoteRoot
-                update(handover)
-                step = .launching
-                for index in handover.sessions.indices {
-                    let session = handover.sessions[index]
-                    let directory = session.subpath.isEmpty ? remoteRoot : remoteRoot + "/" + session.subpath
-                    handover.sessions[index].handle = try await provider.start(CloudScripts.run(handover: id, session: session.id, directory: directory,
-                                                                                                     byHand: reason == .manual), on: machine)
-                }
-                handover.state = .inCloud
-                update(handover)
-                started.append(handover)
-            } catch {
-                // Clean up any remote token/processes/files from this failed attempt,
-                // or queue it for retry if the sandbox is unreachable right now.
-                if uploadedToRemote {
-                    await runCleanupOrQueue(handoverID: id, machine: machine, sessions: movedIDs, provider: provider)
-                }
-                let failed = handovers.first { $0.id == id }
-                failed?.snapshot.release()
-                handovers.removeAll { $0.id == id }
-                save()
-                // Claude isn't running in the cloud for this project: give its sessions back.
-                for item in matched {
-                    env.reopen(item.session.sessionID, item.session.directory, item.session.harness)
-                }
-                problem = error.localizedDescription
+            startReady()
+            while let (root, move) = await tasks.next() {
+                active.remove(root)
+                moves.append(move)
+                startReady()
             }
         }
+
         await drainPendingCleanups(preferring: (machine, provider))
         // If nothing successfully started on this machine, stop it immediately so billing stops.
-        if started.isEmpty && !isNeeded(machine) {
+        let started = moves.reduce(0) { if case .moved(let count) = $1 { return $0 + count } else { return $0 } }
+        if started == 0 && !isNeeded(machine) {
             try? await provider.stop(machine)
         }
         step = nil
         phase = handovers.isEmpty ? .idle : .inCloud
-        if !started.isEmpty {
-            env.announceHandover(started.flatMap(\.sessions).count, kind.name, reason == .manual)
+        if started > 0 { env.announceHandover(started, kind.name, byHand) }
+        let stayed = moves.compactMap { move -> (project: String, reason: String)? in
+            if case .stayed(let project, let error) = move { return (project, error.localizedDescription) } else { return nil }
         }
+        if let first = stayed.first {
+            problem = first.reason
+            if reason != .manual { env.announceBlocked(stayed.map(\.project).sorted().joined(separator: ", ") + ": " + first.reason) }
+        }
+    }
+
+    /// Projects copied at the same time. More would share the same upload
+    /// speed and hold more archives in memory.
+    private nonisolated static let copiesAtOnce = 3
+
+    private enum Move {
+        case moved(sessions: Int)
+        /// Nothing was stopped: Claude is still working on the Mac.
+        case stayed(project: String, error: Error)
+        /// Claude was stopped and then couldn't start in the cloud.
+        case stopped
+        /// The lid opened again, or Claude finished, before it had to move.
+        case notNeeded
+    }
+
+    /// Moves one project's sessions. Claude keeps working on the Mac while the
+    /// project and conversations copy, which can take minutes. It's only
+    /// stopped once they're there and there's time to finish, so a Mac that
+    /// sleeps halfway leaves every chat as it was.
+    private func move(root: String, sessions: [LiveClaudeSession], to machine: CloudMachine, provider: CloudProvider, token: String, byHand: Bool) async -> Move {
+        let id = String(UUID().uuidString.prefix(8)).lowercased()
+        let project = (root as NSString).lastPathComponent
+        let resolvedRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+        // Validate transcripts before touching local Claude so sessions we
+        // can't move are never interrupted.
+        let matched: [Candidate] = sessions.compactMap { session in
+            guard Shell.isSafeSessionID(session.sessionID),
+                  let transcript = env.transcriptFor(session.sessionID, session.directory) else { return nil }
+            let resolvedDir = URL(fileURLWithPath: session.directory).resolvingSymlinksInPath().path
+            let subpath = resolvedDir.hasPrefix(resolvedRoot + "/") ? String(resolvedDir.dropFirst(resolvedRoot.count + 1)) : ""
+            return Candidate(session: session, transcript: transcript, subpath: subpath)
+        }
+        guard !matched.isEmpty else { return .notNeeded }
+        let allIDs = matched.map(\.session.sessionID)
+
+        // Saved before the upload, so a crash or a lost connection still
+        // clears the copy from the cloud computer later.
+        enqueueCleanup(handoverID: id, machine: machine, sessions: allIDs)
+        let copied: ProjectSnapshot
+        let conversations: [ConversationCopy]
+        let remoteRoot: String
+        copyingRoots.insert(root)
+        do {
+            step = .copying(project: project)
+            let bundle: Data
+            (copied, conversations, bundle) = try await Task.detached { try Self.firstBundle(id: id, root: root, sessions: matched) }.value
+            let setup = try await provider.upload(archive: bundle, into: CloudScripts.inbox(id),
+                                                  then: CloudScripts.setup(handover: id, root: root, branch: copied.branch,
+                                                                           sessions: matched.map { ($0.session.sessionID, $0.subpath) }),
+                                                  on: machine, timeout: 300)
+            guard setup.succeeded, let path = setup.stdout.split(separator: "\n").last.map(String.init), path.hasPrefix("/") else {
+                throw CloudError.commandFailed(String(setup.output.suffix(400)))
+            }
+            remoteRoot = path
+        } catch {
+            copyingRoots.remove(root)
+            await runCleanupOrQueue(handoverID: id, machine: machine, sessions: allIDs, provider: provider)
+            // Sleep cuts the connection, so its error would blame the network.
+            return .stayed(project: project, error: hasTimeLeft(0) ? error : CloudError.outOfTime)
+        }
+        copyingRoots.remove(root)
+
+        guard hasTimeLeft(env.switchOverTime) else {
+            await runCleanupOrQueue(handoverID: id, machine: machine, sessions: allIDs, provider: provider)
+            return .stayed(project: project, error: CloudError.outOfTime)
+        }
+        // Claude may have finished while its project copied, and then there's
+        // nothing to carry on. Its process may also have been replaced, so
+        // the ones stopped are the ones running now.
+        let working = Dictionary(env.candidates().map { ($0.sessionID, $0) }) { $1 }
+        let moving = matched.compactMap { item in
+            working[item.session.sessionID].map { Candidate(session: $0, transcript: item.transcript, subpath: item.subpath) }
+        }
+        let cancelled = returnNext?(Handover(id: id, startedAt: Date(), machine: machine, snapshot: copied,
+                                             remoteRoot: remoteRoot, sessions: [], state: .inCloud, error: nil,
+                                             byHand: byHand ? true : nil)) == true
+        guard !cancelled, !moving.isEmpty else {
+            await runCleanupOrQueue(handoverID: id, machine: machine, sessions: allIDs, provider: provider)
+            return .notNeeded
+        }
+
+        // From here the sessions are stopped, so every way out gives them back.
+        // Read from each process's environment while it's still running.
+        let chats = Dictionary(uniqueKeysWithValues: moving.map { ($0.session.sessionID, $0.session.conductorChat) })
+        var handover = Handover(id: id, startedAt: Date(), machine: machine, snapshot: copied, remoteRoot: nil, sessions: moving.map { item in
+            Handover.Session(id: item.session.sessionID, title: AgentSessionResolver.title(of: item.transcript) ?? item.session.name, directory: item.session.directory,
+                             subpath: item.subpath, transcript: item.transcript.path, transcriptBytes: 0, handle: nil,
+                             harness: item.session.harness, conductorChat: chats[item.session.sessionID] ?? nil)
+        }, state: .leaving, error: nil, byHand: byHand ? true : nil)
+        handovers.append(handover)
+        save()
+        // Stopped cleanly rather than suspended, so transcripts and files are
+        // final and a crash can't leave frozen processes.
+        await env.terminateLocal(moving.map(\.session.pid))
+        do {
+            let movingIDs = Set(moving.map(\.session.sessionID))
+            let (snapshot, sizes, bundle) = try await Task.detached {
+                try Self.finalBundle(id: id, root: root, since: copied, conversations: conversations.filter { movingIDs.contains($0.session) }, token: token)
+            }.value
+            handover = Handover(id: id, startedAt: handover.startedAt, machine: machine, snapshot: snapshot, remoteRoot: nil,
+                                sessions: handover.sessions.map { $0.leaving(transcriptBytes: sizes[$0.id] ?? 0) }, state: .leaving, error: nil,
+                                byHand: byHand ? true : nil)
+            update(handover)
+            step = .launching
+            let finish = try await provider.upload(archive: bundle, into: CloudScripts.inbox(id),
+                                                   then: CloudScripts.finish(handover: id, project: remoteRoot, sessions: handover.sessions.map(\.id),
+                                                                             dropped: allIDs.filter { !movingIDs.contains($0) }),
+                                                   on: machine, timeout: 120)
+            guard finish.succeeded else { throw CloudError.commandFailed(String(finish.output.suffix(400))) }
+        } catch {
+            // Clean up any remote token/processes/files from this failed attempt,
+            // or leave it queued if the sandbox is unreachable right now.
+            await runCleanupOrQueue(handoverID: id, machine: machine, sessions: allIDs, provider: provider)
+            giveBack(handover, because: hasTimeLeft(0) ? error : CloudError.interruptedBySleep)
+            return .stopped
+        }
+
+        // Before the first one starts: from here Claude may be working there,
+        // so whatever goes wrong its work is collected, never cleaned up.
+        forgetCleanup(handoverID: id, machine: machine, running: Set(moving.map(\.session.sessionID)))
+        handover.remoteRoot = remoteRoot
+        handover.state = .inCloud
+        update(handover)
+        let handles = await withTaskGroup(of: (String, String?).self) { tasks in
+            for session in handover.sessions {
+                let directory = session.subpath.isEmpty ? remoteRoot : remoteRoot + "/" + session.subpath
+                tasks.addTask {
+                    (session.id, try? await provider.start(CloudScripts.run(handover: id, session: session.id, directory: directory, byHand: byHand), on: machine))
+                }
+            }
+            return await tasks.reduce(into: [String: String]()) { $0[$1.0] = $1.1 }
+        }
+        for index in handover.sessions.indices { handover.sessions[index].handle = handles[handover.sessions[index].id] }
+        update(handover)
+        if handles.isEmpty {
+            // None answered. That's no proof none started: the Mac may have
+            // slept for hours before this. So bring back what's there.
+            _ = await bringBack(handover)
+            return .stopped
+        }
+        // One that didn't start comes back with the others, and its note says
+        // so. Its token shouldn't wait there until then.
+        for session in handover.sessions where session.handle == nil {
+            _ = try? await provider.run(CloudScripts.removeToken(handover: id, session: session.id), on: machine, timeout: 30)
+        }
+        return .moved(sessions: handles.count)
+    }
+
+    /// A session on the Mac that can move, with what's needed to find it there.
+    private struct Candidate: Sendable {
+        let session: LiveClaudeSession
+        let transcript: URL
+        let subpath: String
+    }
+
+    /// Whether macOS will stay awake for another `seconds`. Until it says it's
+    /// going to sleep there's always at least `sleepHold`.
+    private func hasTimeLeft(_ seconds: TimeInterval) -> Bool {
+        sleepsAt.map { $0.timeIntervalSinceNow >= seconds } ?? true
+    }
+
+    /// Gives back sessions that were stopped but never ran in the cloud, and
+    /// says so: terminal ones open again, Conductor ones wait for a message.
+    private func giveBack(_ handover: Handover, because error: Error) {
+        handover.snapshot.release()
+        handovers.removeAll { $0.id == handover.id }
+        for session in handover.sessions {
+            let harness = session.harness ?? .terminal
+            env.reopen(session.id, session.directory, harness, CloudScripts.moveFailedPrompt)
+            add(CloudNote(sessionID: session.id, project: handover.projectName, title: session.title, directory: session.directory, harness: harness,
+                          conductorChat: session.conductorChat, kind: .couldNotMove, message: error.localizedDescription, changes: nil,
+                          prompt: CloudScripts.moveFailedPrompt, reopened: harness == .terminal))
+        }
+        problem = error.localizedDescription
+        save()
     }
 
     /// Whether moving the project at `root` would empty a folder in the cloud
@@ -574,29 +735,51 @@ final class CloudHandoverCenter: ObservableObject {
         for pid in valid where kill(pid, 0) == 0 { kill(pid, SIGKILL) }
     }
 
-    /// Project, conversations and token in one gzipped tarball, built in a
-    /// private temporary folder that's deleted straight after.
-    nonisolated private static func bundle(for handover: Handover, token: String) throws -> Data {
-        let manager = FileManager.default
-        let staging = manager.temporaryDirectory.appendingPathComponent("whattheport-out-\(handover.id)", isDirectory: true)
-        try? manager.removeItem(at: staging)
-        try manager.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try manager.createDirectory(at: staging.appendingPathComponent("claude"), withIntermediateDirectories: false)
-        defer { try? manager.removeItem(at: staging) }
-        try handover.snapshot.archive().write(to: staging.appendingPathComponent("project.tar.gz"))
-        for session in handover.sessions {
-            guard Shell.isSafeSessionID(session.id) else { continue }
-            let transcript = URL(fileURLWithPath: session.transcript)
-            try manager.copyItem(at: transcript, to: staging.appendingPathComponent("claude/\(session.id).jsonl"))
-            let folder = transcript.deletingPathExtension()
-            if manager.fileExists(atPath: folder.path) {
-                try manager.copyItem(at: folder, to: staging.appendingPathComponent("claude/\(session.id)"))
+    /// The project and conversations as they are now, in one gzipped tarball.
+    /// Claude may still be changing both; `finalBundle` sends the rest.
+    nonisolated private static func firstBundle(id: String, root: String, sessions: [Candidate]) throws -> (ProjectSnapshot, [ConversationCopy], Data) {
+        try staging("whattheport-out-\(id)") { folder in
+            let snapshot = try ProjectSnapshot.take(root: root, id: id, keep: false)
+            try snapshot.archive().write(to: folder.appendingPathComponent("project.tar.gz"))
+            let conversations = try sessions.map {
+                try ConversationCopy.start(session: $0.session.sessionID, transcript: $0.transcript, into: folder.appendingPathComponent("claude"))
+            }
+            return (snapshot, conversations, try Tar.create(from: folder))
+        }
+    }
+
+    /// What changed since the first bundle, once Claude has stopped, with the
+    /// token. Also returns each transcript's final size.
+    nonisolated private static func finalBundle(id: String, root: String, since copied: ProjectSnapshot, conversations: [ConversationCopy],
+                                                token: String) throws -> (ProjectSnapshot, [String: Int], Data) {
+        try staging("whattheport-out-\(id)") { folder in
+            let snapshot = try ProjectSnapshot.take(root: root, id: id)
+            do {
+                try snapshot.changes(since: copied).write(to: folder.appendingPathComponent("changes.patch"))
+                var sizes: [String: Int] = [:]
+                for conversation in conversations {
+                    sizes[conversation.session] = try conversation.finish(into: folder.appendingPathComponent("claude"))
+                }
+                let tokenFile = folder.appendingPathComponent("token")
+                try Data(token.utf8).write(to: tokenFile)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenFile.path)
+                return (snapshot, sizes, try Tar.create(from: folder))
+            } catch {
+                snapshot.release()
+                throw error
             }
         }
-        let tokenFile = staging.appendingPathComponent("token")
-        try Data(token.utf8).write(to: tokenFile)
-        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenFile.path)
-        return try Tar.create(from: staging)
+    }
+
+    /// Runs `body` with a private temporary folder that's deleted straight after.
+    nonisolated private static func staging<T>(_ name: String, _ body: (URL) throws -> T) throws -> T {
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
+        try? manager.removeItem(at: folder)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: folder) }
+        try manager.createDirectory(at: folder.appendingPathComponent("claude"), withIntermediateDirectories: false)
+        return try body(folder)
     }
 
     // MARK: - Coming back
@@ -608,7 +791,9 @@ final class CloudHandoverCenter: ObservableObject {
 
     /// The lid opened: what left because it closed comes back.
     func lidOpened() {
-        leaveNext = false
+        leaveNext = nil
+        // Opened before macOS stopped waiting, so it never slept.
+        if let deadline = sleepsAt, deadline > Date() { sleepsAt = nil }
         bringBack { $0.returnsWithLid }
     }
 
@@ -616,6 +801,7 @@ final class CloudHandoverCenter: ObservableObject {
         if work != nil {
             let queued = returnNext
             returnNext = { matches($0) || queued?($0) == true }
+            if phase == .leaving, let deadline = sleepsAt, deadline > Date() { sleepsAt = nil }
             return
         }
         let ids = Set(handovers.filter(matches).map(\.id))
@@ -649,12 +835,13 @@ final class CloudHandoverCenter: ObservableObject {
     private func finishWork() {
         work = nil
         movingRoots = nil
+        copyingRoots = []
         let tried = attempted
         attempted = []
-        if leaveNext {
-            leaveNext = false
+        if let nextReason = leaveNext {
+            leaveNext = nil
             moveNext = []
-            handOver(reason: .lidClosing)
+            handOver(reason: nextReason)
         }
         if work == nil, let matches = returnNext {
             returnNext = nil
@@ -666,6 +853,7 @@ final class CloudHandoverCenter: ObservableObject {
             handOver(reason: .manual, roots: roots)
         }
         guard work == nil else { return }
+        sleepsAt = nil
         let done = waiters
         waiters = []
         done.forEach { $0() }
@@ -678,53 +866,14 @@ final class CloudHandoverCenter: ObservableObject {
         var usedMachines: [CloudMachine] = []
         var cameBack = false
         let currentHandovers = handovers.filter { ids.contains($0.id) }
-        for var handover in currentHandovers {
-            guard let machine = handover.machine else {
-                // Never assigned a machine: the Mac's copy is still the real one.
-                drop(handover, reopen: true)
-                continue
-            }
-            guard let remoteRoot = handover.remoteRoot else {
-                // Crashed during upload/setup before launch: clean remote token/staging and drop.
-                if let provider = try? await env.makeProvider(machine.provider) {
-                    await runCleanupOrQueue(handoverID: handover.id, machine: machine, sessions: handover.sessions.map(\.id), provider: provider)
-                    if !usedMachines.contains(machine) { usedMachines.append(machine) }
-                } else {
-                    enqueueCleanup(handoverID: handover.id, machine: machine, sessions: handover.sessions.map(\.id))
-                }
-                handover.snapshot.release()
-                drop(handover, reopen: true)
-                continue
-            }
+        for handover in currentHandovers {
             // Given up on while an earlier one was coming back.
             guard handovers.contains(where: { $0.id == handover.id }) else { continue }
-            handover.state = .returning
-            handover.error = nil
-            update(handover)
-            do {
-                let provider = try await env.makeProvider(machine.provider)
-                // Wi-Fi takes a few seconds to come back after waking. Never spin up a
-                // blank sandbox during return (`allowCreate: false`).
-                let awake = try await retrying { try await provider.wake(existing: machine, name: "whattheport", allowCreate: false) }
-                let collect = try await provider.run(CloudScripts.collect(handover: handover.id, project: remoteRoot,
-                                                                          sessions: handover.sessions.map(\.id)),
-                                                     on: awake, timeout: 300)
-                guard collect.succeeded else { throw CloudError.commandFailed(String(collect.output.suffix(400))) }
-                let archive = try await provider.download(CloudScripts.outArchive(handover.id), from: awake)
-                let outcome = try await Task.detached { [handover] in try Self.bringHome(handover, archive: archive) }.value
-                // Only delete remote transcripts & archive once Mac confirmed apply+merge succeeded.
-                await runCleanupOrQueue(handoverID: handover.id, machine: awake, sessions: handover.sessions.map(\.id), provider: provider)
-                if !usedMachines.contains(awake) { usedMachines.append(awake) }
-                drop(handover, reopen: true)
-                if !cameBack { env.playCue(.back) }
+            let machine = await bringBack(handover)
+            if let machine, !usedMachines.contains(machine) { usedMachines.append(machine) }
+            if !cameBack, handover.remoteRoot != nil, !handovers.contains(where: { $0.id == handover.id }) {
+                env.playCue(.back)
                 cameBack = true
-                env.announceReturn(handover.projectName, outcome,
-                                   handover.sessions.contains { $0.harness == .conductor })
-            } catch {
-                handover.state = .failed
-                handover.error = error.localizedDescription
-                update(handover)
-                problem = error.localizedDescription
             }
         }
         await drainPendingCleanups()
@@ -737,8 +886,88 @@ final class CloudHandoverCenter: ObservableObject {
         phase = handovers.isEmpty ? .idle : .inCloud
     }
 
+    /// Brings one hand-over's work back, or marks it failed to try again
+    /// later. Returns the machine it reached, if any.
+    private func bringBack(_ returning: Handover) async -> CloudMachine? {
+        var handover = returning
+        guard let machine = handover.machine else {
+            // Never assigned a machine: the Mac's copy is still the real one.
+            drop(handover, reopen: true)
+            return nil
+        }
+        guard let remoteRoot = handover.remoteRoot else {
+            // Crashed during upload/setup before launch: clean remote token/staging and drop.
+            var reached: CloudMachine?
+            if let provider = try? await env.makeProvider(machine.provider) {
+                await runCleanupOrQueue(handoverID: handover.id, machine: machine, sessions: handover.sessions.map(\.id), provider: provider)
+                reached = machine
+            } else {
+                enqueueCleanup(handoverID: handover.id, machine: machine, sessions: handover.sessions.map(\.id))
+            }
+            giveBack(handover, because: CloudError.interruptedBySleep)
+            return reached
+        }
+        handover.state = .returning
+        handover.error = nil
+        update(handover)
+        do {
+            let provider = try await env.makeProvider(machine.provider)
+            // Wi-Fi takes a few seconds to come back after waking. Never spin up a
+            // blank sandbox during return (`allowCreate: false`).
+            let awake = try await retrying { try await provider.wake(existing: machine, name: "whattheport", allowCreate: false) }
+            let collect = try await provider.run(CloudScripts.collect(handover: handover.id, project: remoteRoot,
+                                                                      sessions: handover.sessions.map(\.id)),
+                                                 on: awake, timeout: 300)
+            guard collect.succeeded else { throw CloudError.commandFailed(String(collect.output.suffix(400))) }
+            let archive = try await provider.download(CloudScripts.outArchive(handover.id), from: awake)
+            let (outcome, runs) = try await Task.detached { [handover] in try Self.bringHome(handover, archive: archive) }.value
+            // Only delete remote transcripts & archive once Mac confirmed apply+merge succeeded.
+            await runCleanupOrQueue(handoverID: handover.id, machine: awake, sessions: handover.sessions.map(\.id), provider: provider)
+            finish(handover, outcome: outcome, runs: runs)
+            return awake
+        } catch {
+            handover.state = .failed
+            handover.error = error.localizedDescription
+            update(handover)
+            problem = error.localizedDescription
+            env.announceReturnFailed(handover.projectName, error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Opens each conversation again with its first message back (carry on,
+    /// or say what it did) and tells the person how it went.
+    private func finish(_ handover: Handover, outcome: ProjectSnapshot.Outcome, runs: [String: CloudRun]) {
+        handovers.removeAll { $0.id == handover.id }
+        save()
+        if runs.values.contains(where: { $0.last?.isSignInError == true }) { env.rejectToken() }
+        for session in handover.sessions {
+            let run = runs[session.id]
+            let harness = session.harness ?? .terminal
+            let started = run.map { $0.state != .unstarted || $0.addedTurns } ?? false
+            let prompt = started ? CloudScripts.returnPrompt(state: run?.state ?? .stopped, outcome: outcome) : CloudScripts.moveFailedPrompt
+            // One that never ran there goes back to how it was, whatever the setting.
+            let reopens = !started || env.shouldReopen()
+            if reopens { env.reopen(session.id, session.directory, harness, prompt) }
+            let kind: CloudNote.Kind = !started ? .couldNotMove : run?.last?.isError == true ? .failedInCloud : .returned
+            add(CloudNote(sessionID: session.id, project: handover.projectName, title: session.title, directory: session.directory,
+                          harness: harness, conductorChat: session.conductorChat, kind: kind,
+                          message: started ? run?.last.map { String($0.text.prefix(1200)) } : L10n.text("Claude couldn't start in the cloud."),
+                          changes: started ? outcome.summary : nil, prompt: prompt,
+                          reopened: harness == .terminal && reopens))
+        }
+    }
+
+    /// How one conversation got on in the cloud.
+    private struct CloudRun: Sendable {
+        let state: CloudScripts.CloudState
+        /// It wrote something to the conversation, so it did run.
+        let addedTurns: Bool
+        let last: TranscriptMerge.LastMessage?
+    }
+
     /// Applies the cloud's diff first, then merges conversations on the Mac.
-    nonisolated private static func bringHome(_ handover: Handover, archive: Data) throws -> ProjectSnapshot.Outcome {
+    nonisolated private static func bringHome(_ handover: Handover, archive: Data) throws -> (ProjectSnapshot.Outcome, [String: CloudRun]) {
         let manager = FileManager.default
         let inbox = manager.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("whattheport-in-\(handover.id)", isDirectory: true)
@@ -755,10 +984,16 @@ final class CloudHandoverCenter: ObservableObject {
         // leaves local transcripts clean for a retry.
         let outcome = try handover.snapshot.apply(patch: inbox.appendingPathComponent("changes.patch"), stamp: stamp)
 
+        var runs: [String: CloudRun] = [:]
         for session in handover.sessions where Shell.isSafeSessionID(session.id) {
+            let state = (try? String(contentsOf: inbox.appendingPathComponent("claude/\(session.id).state"), encoding: .utf8))
+                .flatMap { CloudScripts.CloudState(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? .unstarted
+            runs[session.id] = CloudRun(state: state, addedTurns: false, last: nil)
             let cloud = inbox.appendingPathComponent("claude/\(session.id).jsonl")
             guard let data = try? Data(contentsOf: cloud) else { continue }
             let local = URL(fileURLWithPath: session.transcript)
+            let turns = TranscriptMerge.newTurns(cloud: data, originalBytes: session.transcriptBytes)
+            runs[session.id] = CloudRun(state: state, addedTurns: !turns.isEmpty, last: TranscriptMerge.lastMessage(in: turns))
             try TranscriptMerge.merge(cloud: data, originalBytes: session.transcriptBytes, into: local)
             let folder = inbox.appendingPathComponent("claude/\(session.id)")
             if manager.fileExists(atPath: folder.path) {
@@ -766,7 +1001,7 @@ final class CloudHandoverCenter: ObservableObject {
             }
         }
         handover.snapshot.release()
-        return outcome
+        return (outcome, runs)
     }
 
     /// Forgets a hand-over that failed for good, wipes its remote OAuth token and
@@ -797,6 +1032,16 @@ final class CloudHandoverCenter: ObservableObject {
     private func enqueueCleanup(handoverID: String, machine: CloudMachine, sessions: [String]) {
         guard !pendingCleanups.contains(where: { $0.handoverID == handoverID && $0.machine == machine }) else { return }
         pendingCleanups.append(PendingCleanup(handoverID: handoverID, machine: machine, sessions: sessions))
+        save()
+    }
+
+    /// Its sessions are running in the cloud now, so no clean-up, this one or
+    /// one left from an earlier hand-over, may stop them.
+    private func forgetCleanup(handoverID: String, machine: CloudMachine, running: Set<String>) {
+        pendingCleanups.removeAll { $0.handoverID == handoverID && $0.machine == machine }
+        for index in pendingCleanups.indices where pendingCleanups[index].machine == machine {
+            pendingCleanups[index].sessions.removeAll(where: running.contains)
+        }
         save()
     }
 
@@ -868,18 +1113,45 @@ final class CloudHandoverCenter: ObservableObject {
         save()
         guard reopen, env.shouldReopen() else { return }
         for session in handover.sessions {
-            env.reopen(session.id, session.directory, session.harness ?? .terminal)
+            env.reopen(session.id, session.directory, session.harness ?? .terminal, nil)
         }
     }
 
-    /// Terminal sessions open again in a new window. Conductor runs
-    /// `claude --resume` itself the next time you send the chat a message,
+    // MARK: - Telling the person
+
+    /// Notes nobody opened go after a day.
+    private static let noteLifetime: TimeInterval = 24 * 60 * 60
+
+    private func add(_ note: CloudNote) {
+        notes.removeAll { $0.id == note.id || $0.date < Date().addingTimeInterval(-Self.noteLifetime) }
+        notes.insert(note, at: 0)
+        save()
+        env.announceNote(note)
+    }
+
+    func open(_ note: CloudNote) {
+        note.open()
+        dismiss(note)
+    }
+
+    func dismiss(_ note: CloudNote) {
+        notes.removeAll { $0.id == note.id }
+        save()
+    }
+
+    func dismissNotes() {
+        notes = []
+        save()
+    }
+
+    /// Terminal sessions open again in a new window, sent `prompt`. Conductor
+    /// runs `claude --resume` itself the next time you send the chat a message,
     /// and a second process on the same conversation would lose messages,
-    /// so those are left to Conductor.
-    static func reopen(sessionID: String, directory: String, harness: AgentHarness) {
+    /// so those are left to Conductor; `CloudNote` copies the prompt for them.
+    static func reopen(sessionID: String, directory: String, harness: AgentHarness, prompt: String? = nil) {
         guard harness == .terminal else { return }
         SessionLauncher.resume(AgentSession(kind: .claudeCode, id: sessionID, title: nil, transcript: nil, startedAt: nil, directory: directory),
-                               fallbackDirectory: directory)
+                               fallbackDirectory: directory, prompt: prompt)
     }
 
     private func retrying<T>(_ attempt: () async throws -> T) async throws -> T {
@@ -915,6 +1187,25 @@ final class CloudHandoverCenter: ObservableObject {
                                   remoteRoot: "/Users/you/code/api", sessions: [done], state: .inCloud, error: nil, byHand: true))
     }
 
+    /// Snapshot mode only: one of each kind of note, plus `extra`, never saved.
+    func showNotePreview(extra: Int = 0) {
+        handovers = []
+        phase = .idle
+        func note(_ id: String, _ project: String, _ title: String, _ harness: AgentHarness, _ kind: CloudNote.Kind, _ message: String, _ changes: String?) -> CloudNote {
+            CloudNote(sessionID: id, project: project, title: title, directory: "/Users/you/code/\(project)", harness: harness, conductorChat: nil,
+                      kind: kind, message: message, changes: changes, prompt: "", reopened: harness == .terminal)
+        }
+        notes = [
+            note("1", "storefront", "Redesign checkout", .conductor, .returned,
+                 "The new checkout is in place and all 42 tests pass. The order summary now stays on screen as you scroll, and the address form checks postcodes as you type.",
+                 ProjectSnapshot.Outcome.applied(files: 6).summary),
+            note("2", "api", "Fix tax rounding", .terminal, .returned, "Rounding now happens once, on the order total.",
+                 ProjectSnapshot.Outcome.applied(files: 2).summary),
+            note("3", "docs", "Rewrite the quick start", .conductor, .couldNotMove, CloudError.interruptedBySleep.localizedDescription, nil),
+        ]
+        notes += (0..<extra).map { note("extra-\($0)", "admin", "Add filters", .conductor, .returned, "Added the filters.", ProjectSnapshot.Outcome.unchanged.summary) }
+    }
+
     // MARK: - State
 
     private func fail(_ error: Error) {
@@ -929,7 +1220,7 @@ final class CloudHandoverCenter: ObservableObject {
     }
 
     private func save() {
-        let state = SavedState(machines: machines, handovers: handovers, pendingCleanups: pendingCleanups)
+        let state = SavedState(machines: machines, handovers: handovers, pendingCleanups: pendingCleanups, notes: notes)
         guard let data = try? JSONEncoder().encode(state) else { return }
         try? data.write(to: env.stateURL, options: [.atomic])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: env.stateURL.path)

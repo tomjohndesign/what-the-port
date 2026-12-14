@@ -18,6 +18,7 @@ enum SnapshotRenderer {
         monitor.scanNow()
 
         let output = URL(fileURLWithPath: directory, isDirectory: true)
+        ClaudeToken.preview = .ready
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
         var pages: [(String, PopoverRoute, Bool)] = [("servers", .servers, false), ("cleanup", .servers, true)]
@@ -43,8 +44,7 @@ enum SnapshotRenderer {
         let here = [MovableProject(root: "/Users/you/code/design-system", sessions: [.init(id: "a", title: "Port the date picker")]),
                     MovableProject(root: "/Users/you/code/docs", sessions: [.init(id: "b", title: "Rewrite the install guide")])]
         MovableProjects.shared.showSnapshotPreview(here)
-        for (name, route) in [("servers-movable", PopoverRoute.servers), ("servers-cloud", .servers), ("cloud", .cloud)] {
-            if name == "servers-cloud" { CloudHandoverCenter.shared.showSnapshotPreview() }
+        func renderPopover(_ name: String, route: PopoverRoute = .servers) {
             let view = snapshotPage(monitor: monitor, route: route, cleaning: false)
                 .frame(width: Theme.popoverWidth)
                 .background(Theme.popoverBackground)
@@ -54,6 +54,15 @@ enum SnapshotRenderer {
                 .environment(\.colorScheme, scheme)
             renderWindow(view, size: NSHostingView(rootView: view).fittingSize, to: output.appendingPathComponent("\(name).png"))
         }
+        renderPopover("servers-movable")
+        CloudHandoverCenter.shared.showSnapshotPreview()
+        renderPopover("servers-cloud")
+        renderPopover("cloud", route: .cloud)
+        // Back from the cloud, with a card for each conversation.
+        CloudHandoverCenter.shared.showNotePreview()
+        renderPopover("servers-cloud-back")
+        CloudHandoverCenter.shared.showNotePreview(extra: 4)
+        renderPopover("servers-cloud-back-many")
 
         for pane in SettingsPane.allCases {
             renderWindow(SettingsView(monitor: monitor, initialPane: pane), size: CGSize(width: 740, height: 560),
@@ -63,6 +72,11 @@ enum SnapshotRenderer {
         // The whole Cloud pane, which is taller than the Settings window.
         renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1400),
                      to: output.appendingPathComponent("settings-cloud-full.png"))
+        // A token the cloud refused, which the pane asks to replace.
+        ClaudeToken.preview = .rejected
+        renderWindow(CloudPane().formStyle(.grouped).font(Theme.body).frame(width: 540), size: CGSize(width: 540, height: 1400),
+                     to: output.appendingPathComponent("settings-cloud-token.png"))
+        ClaudeToken.preview = .ready
         let previewStore = UserDefaults(suiteName: "dev.whattheport.snapshot")!
         let vercelPane = CloudPane(previewing: .boat, store: previewStore).formStyle(.grouped).font(Theme.body).frame(width: 540)
         // Waits for the pane to find the Vercel CLI and its account.
@@ -112,6 +126,7 @@ enum SnapshotRenderer {
     static func runOnboarding(monitor: ServerMonitor, directory: String) {
         configureAppearance()
         let output = URL(fileURLWithPath: directory, isDirectory: true)
+        ClaudeToken.preview = .ready
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let samples: [(String, OnboardingStep, UNAuthorizationStatus, SMAppService.Status)] = [
             ("tools-loading", .tools, .authorized, .enabled),

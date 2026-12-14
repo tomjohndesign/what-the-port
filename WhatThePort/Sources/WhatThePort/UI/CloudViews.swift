@@ -7,18 +7,19 @@ extension DotGlyph {
 // MARK: - Popover
 
 /// Below the servers: a row for each project in the cloud, with its way back,
-/// and whatever is on its way there. Hidden while nothing is. What's working on
-/// this Mac already has its own rows above, and moves from the Cloud page.
+/// and whatever is on its way there, followed by one card for each conversation
+/// that came back or couldn't move until you open or dismiss it. Hidden otherwise.
+/// What's working on this Mac already has its own rows above, and moves from the Cloud page.
 struct CloudRows: View {
     @ObservedObject var center: CloudHandoverCenter = .shared
 
     private let maxVisibleRows = 3
 
     var body: some View {
-        if !center.handovers.isEmpty || isStarting || center.problem != nil {
+        if !center.handovers.isEmpty || isStarting || showsProblem {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    CloudProblem(center: center)
+                    CloudProblem(center: center, hideShownInNotes: true)
                     if !center.handovers.isEmpty || isStarting {
                         CloudSectionHeader(title: L10n.text("In the cloud"),
                                            detail: (center.handovers.first?.machine?.provider ?? CloudHandoverCenter.providerKind).name,
@@ -34,32 +35,70 @@ struct CloudRows: View {
                 SectionDivider()
             }
         }
+        if center.notes.count > Self.visibleNotes {
+            HStack {
+                Text(L10n.format("From the cloud: %d", center.notes.count))
+                    .font(Theme.bodyMedium).foregroundStyle(Theme.text1)
+                Spacer(minLength: 8)
+                Button(L10n.text("Dismiss all")) { center.dismissNotes() }
+                    .buttonStyle(PillButtonStyle())
+            }
+            .padding(.horizontal, Theme.inset)
+            .padding(.vertical, 8)
+            SectionDivider()
+            ScrollView { cards }.frame(height: 320)
+            SectionDivider()
+        } else {
+            cards
+        }
     }
 
     private var rows: some View {
         VStack(spacing: 0) {
             ForEach(center.handovers) { CloudRow(handover: $0, center: center, glyphWidth: Self.portWidth) }
             if isStarting {
+                let roots = center.movingRoots ?? center.copyingRoots
                 CloudProjectRow(titles: [center.stepText], status: .working,
-                                caption: (center.movingRoots ?? []).map { ($0 as NSString).lastPathComponent }.sorted().joined(separator: ", "),
+                                caption: roots.map { ($0 as NSString).lastPathComponent }.sorted().joined(separator: ", "),
                                 glyphWidth: Self.portWidth) { EmptyView() }
             }
         }
     }
 
-    /// The cloud computer is starting, before any project has left for it.
+    private var cards: some View {
+        VStack(spacing: 0) {
+            ForEach(center.notes) { note in
+                CloudNoteCard(note: note, open: { center.open(note) }, dismiss: { center.dismiss(note) })
+                SectionDivider()
+            }
+        }
+    }
+
+    /// More scroll, as they'd push the servers off a small screen.
+    private static let visibleNotes = 3
+
+    /// The cloud computer is starting or copying projects before Claude stops on the Mac.
     private var isStarting: Bool { center.phase == .leaving && !center.handovers.contains { $0.state == .leaving } }
+
+    private var showsProblem: Bool {
+        guard let problem = center.problem else { return false }
+        return !center.handovers.contains(where: { $0.state == .failed && $0.error == problem })
+            && !center.notes.contains(where: { $0.kind == .couldNotMove && $0.message == problem })
+    }
 
     /// Lines the titles up with the servers' names above.
     private static let portWidth: CGFloat = 48
 }
 
-/// Why a move or return didn't work, unless the project's own row says so.
+/// Why a move or return didn't work, unless the project's own row or note says so.
 private struct CloudProblem: View {
     @ObservedObject var center: CloudHandoverCenter
+    var hideShownInNotes = false
 
     var body: some View {
-        if let problem = center.problem, !center.handovers.contains(where: { $0.state == .failed && $0.error == problem }) {
+        if let problem = center.problem,
+           !center.handovers.contains(where: { $0.state == .failed && $0.error == problem }),
+           (!hideShownInNotes || !center.notes.contains(where: { $0.kind == .couldNotMove && $0.message == problem })) {
             HStack(alignment: .top, spacing: 8) {
                 Text(problem).font(Theme.caption).foregroundStyle(Theme.amber).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -145,7 +184,7 @@ struct CloudPage: View {
                     .padding(.vertical, 6)
             }
             if !here.isEmpty {
-                let movable = here.filter { !isBlocked($0) && !center.isMoving($0.root) }
+                let movable = here.filter { !isBlocked($0) && !center.isMoving($0.root) && !center.isWaitingToMove($0.root) }
                 CloudSectionHeader(title: L10n.text("Working on this Mac"),
                                    action: movable.count > 1 ? L10n.text("Move all") : nil) {
                     center.handOver(reason: .manual, roots: Set(movable.map(\.root)))
@@ -263,8 +302,16 @@ private struct LocalRow: View {
     private var caption: String {
         if isBlocked { return L10n.format("%@ is already in the cloud. Bring it back first.", project.name) }
         guard isBusy else { return project.name }
-        // Projects move one after another; only starting the computer is shared.
-        return project.name + " · " + (center.isMoving(project.root) && center.step == .starting ? center.stepText : L10n.text("Waiting…"))
+        // Projects copy before Claude stops on the Mac; show which are copying now.
+        let detail: String
+        if center.copyingRoots.contains(project.root) {
+            detail = L10n.format("Copying %@…", project.name)
+        } else if center.isMoving(project.root), center.step == .starting {
+            detail = center.stepText
+        } else {
+            detail = L10n.text("Waiting…")
+        }
+        return project.name + " · " + detail
     }
 }
 
@@ -293,7 +340,9 @@ private struct CloudProjectRow<Buttons: View>: View {
                 ForEach(Array(titles.enumerated()), id: \.offset) { _, title in
                     Text(title).font(Theme.bodyMedium).foregroundStyle(Theme.text1).lineLimit(1).help(title)
                 }
-                Text(caption).font(Theme.caption).foregroundStyle(isProblem ? Theme.amber : Theme.text2).lineLimit(2)
+                if !caption.isEmpty {
+                    Text(caption).font(Theme.caption).foregroundStyle(isProblem ? Theme.amber : Theme.text2).lineLimit(2)
+                }
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) { buttons }.fixedSize()
@@ -302,6 +351,69 @@ private struct CloudProjectRow<Buttons: View>: View {
         .padding(.vertical, 9)
         .frame(minHeight: 52)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What one conversation did in the cloud, and the way back into it.
+struct CloudNoteCard: View {
+    let note: CloudNote
+    let open: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            DotGridView(glyph: .cloud, size: 14, color: note.kind == .returned ? Theme.text2 : Theme.amber)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(note.headline).font(Theme.bodyMedium).foregroundStyle(Theme.text1).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let title = note.title {
+                    Text(title).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                }
+                if let message = note.plainMessage {
+                    Text(message).font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(message)
+                }
+                if let changes = note.changes {
+                    Text(changes).font(Theme.caption).foregroundStyle(Theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if note.canOpen {
+                    // Side by side where the language leaves room.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { openButton; pasteHint }
+                        VStack(alignment: .leading, spacing: 6) { openButton; pasteHint }
+                    }
+                    .padding(.top, 4)
+                } else {
+                    Text(L10n.text("Open again in your terminal")).font(Theme.caption).foregroundStyle(Theme.text3)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.text3)
+                    .frame(width: 20, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.text("Dismiss"))
+            .accessibilityLabel(L10n.text("Dismiss"))
+        }
+        .padding(.horizontal, Theme.inset)
+        .padding(.vertical, 10)
+    }
+
+    private var openButton: some View {
+        Button(note.harness == .conductor ? L10n.text("Copy message and open chat") : L10n.text("Open in terminal"), action: open)
+            .buttonStyle(PillButtonStyle())
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var pasteHint: some View {
+        if note.harness == .conductor {
+            Text(L10n.text("Paste it to carry on")).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1).fixedSize()
+        }
     }
 }
 
@@ -323,7 +435,7 @@ struct CloudPane: View {
     @State private var test: TestState = .idle
     @State private var candidates: [LiveClaudeSession] = []
     @State private var vercelCLI: VercelCLIState = .checking
-    @State private var hasClaudeToken = false
+    @State private var claudeToken: ClaudeToken.State = .missing
     @State private var hasProviderKey = false
 
     init() {}
@@ -435,9 +547,9 @@ struct CloudPane: View {
                 // `claude setup-token` makes it; Get token runs that and saves the result, so nothing is pasted.
                 LabeledContent(L10n.text("Token")) {
                     HStack(spacing: 8) {
-                        Text(hasClaudeToken ? L10n.text("Saved in the Keychain") : L10n.text("None yet")).foregroundStyle(.secondary)
-                        Button(hasClaudeToken ? L10n.text("Replace") : L10n.text("Get token")) { CloudSetup.run(.getClaudeToken) }
-                        if hasClaudeToken {
+                        Text(tokenStatus).foregroundStyle(claudeToken == .damaged || claudeToken == .rejected ? Theme.amber : Color.secondary)
+                        Button(claudeToken == .missing ? L10n.text("Get token") : L10n.text("Replace")) { CloudSetup.run(.getClaudeToken) }
+                        if claudeToken != .missing {
                             Button(L10n.text("Remove")) {
                                 CloudKeychain.save("", for: .claude)
                                 refreshKeys()
@@ -480,7 +592,7 @@ struct CloudPane: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button(L10n.text(candidates.count > 1 ? "Move all to cloud" : "Move to cloud")) { center.handOver(reason: .manual) }
-                        .disabled(candidates.isEmpty || !hasClaudeToken || center.isMovingWork)
+                        .disabled(candidates.isEmpty || claudeToken != .ready || center.isMovingWork)
                 }
             } header: {
                 Text(L10n.text("Move it yourself"))
@@ -552,9 +664,18 @@ struct CloudPane: View {
         case .signedOut: cli = .signedOut
         case .notInstalled: cli = .notInstalled
         }
-        return CloudSetup.steps(provider: kind, vercelCLI: cli, hasProviderKey: hasProviderKey, hasClaudeToken: hasClaudeToken,
+        return CloudSetup.steps(provider: kind, vercelCLI: cli, hasProviderKey: hasProviderKey, claudeToken: claudeToken,
                                 closingAngle: lidAngle && LidAngleSensor.isPresent ? closingAngle : nil,
                                 hasExternalDisplay: LidMonitor.hasExternalDisplay)
+    }
+
+    private var tokenStatus: String {
+        switch claudeToken {
+        case .missing: return L10n.text("None yet")
+        case .damaged: return L10n.text("Incomplete")
+        case .rejected: return L10n.text("Not accepted")
+        case .ready: return L10n.text("Saved in the Keychain")
+        }
     }
 
     private var setupSummary: String {
@@ -565,7 +686,7 @@ struct CloudPane: View {
     }
 
     private func refreshKeys() {
-        hasClaudeToken = CloudKeychain.has(.claude)
+        claudeToken = ClaudeToken.state
         hasProviderKey = CloudKeychain.has(kind == .boat ? .boat : .vercel)
     }
 

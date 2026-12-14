@@ -41,7 +41,7 @@ final class MovableProjects: ObservableObject {
                     // Reading a title means reading the end of the conversation, so keep it for a while.
                     if titles[session.sessionID].map({ Date().timeIntervalSince($0.readAt) > 30 }) ?? true {
                         let transcript = ClaudeTranscripts.transcript(for: session.sessionID, directory: session.directory)
-                        titles[session.sessionID] = (transcript.flatMap { AgentSessionResolver.claudeTitle(of: $0) }, Date())
+                        titles[session.sessionID] = (transcript.flatMap { AgentSessionResolver.title(of: $0) }, Date())
                     }
                     return .init(id: session.sessionID, title: titles[session.sessionID]?.title ?? session.name)
                 })

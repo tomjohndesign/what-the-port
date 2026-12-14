@@ -971,7 +971,7 @@ function DetailView({ demo, server, l }: { demo: Demo; server: Server; l: Locali
               <div key={label} className={styles.infoRow}>
                 <span className={styles.infoLabel}>{l.text(label)}</span>
                 <span
-                  className={`${styles.ellipsis} ${label === 'PID' || label === 'Command' ? styles.mono : ''} ${styles.t1}`}
+                  className={`${styles.ellipsis} ${label === 'PID' || label === 'Command' || label === 'Disk' ? styles.mono : ''} ${styles.t1}`}
                 >
                   {value}
                 </span>
