@@ -44,6 +44,8 @@ enum Preferences {
     static let linkCodex = "integrations.codex"
     static let linkConductor = "integrations.conductor"
     static let linkPane = "integrations.pane"
+    /// Each Conductor or Pane workspace's size under its memory in the list.
+    static let workspaceDiskInList = "integrations.workspaceDiskInList"
     static let showBranches = "integrations.branches"
     static let showBranchPrefixes = "integrations.branchPrefixes"
     static let showContainers = "integrations.containers"
@@ -108,6 +110,7 @@ enum Preferences {
             linkCodex: true,
             linkConductor: true,
             linkPane: true,
+            workspaceDiskInList: false,
             tipReminder: true,
             showBranches: true,
             showBranchPrefixes: false,

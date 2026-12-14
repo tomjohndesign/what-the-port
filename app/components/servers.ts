@@ -64,6 +64,7 @@ export const SERVERS: Server[] = [
       ['PID', '48213'],
       ['Started', 'Today 10:12 AM'],
       ['Workspace', 'Conductor · providence'],
+      ['Disk', '1.2 GB'],
     ],
   },
   {
@@ -123,6 +124,7 @@ export const SERVERS: Server[] = [
       ['PID', '51092'],
       ['Started', 'Today 7:58 AM'],
       ['Workspace', 'Conductor · lisbon'],
+      ['Disk', '642 MB'],
     ],
     cleanUp: { reason: 'idle', note: 'Idle 5h · no connections', suggested: true },
   },
@@ -206,6 +208,7 @@ export const SERVERS: Server[] = [
       ['Started', 'Today 10:44 AM'],
       ['Git', '3 changed files'],
       ['Workspace', 'Pane · tokens-v2'],
+      ['Disk', '2.3 GB'],
     ],
     cleanUp: { reason: 'leaking', note: 'Growing · +1.1 GB', suggested: false },
   },

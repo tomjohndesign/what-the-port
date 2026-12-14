@@ -21,7 +21,7 @@ const KEYS = [
   'Worktree deleted', 'Idle %@ · no connections', 'Growing · +%@',
   '<1m', '%dm', '%dh', '%dh %dm', '%dd',
   'Running for %@', 'Restart with the same command', 'Session', 'Branch', 'Folder', 'Framework', 'Command',
-  'Started', 'Workspace', 'Session ID', '%d more', 'Less', 'Memory', '10 min', 'Processes',
+  'Started', 'Workspace', 'Disk', 'Session ID', '%d more', 'Less', 'Memory', '10 min', 'Processes',
   'Open localhost:%@', 'Preview', '%@ is working',
 ]
 

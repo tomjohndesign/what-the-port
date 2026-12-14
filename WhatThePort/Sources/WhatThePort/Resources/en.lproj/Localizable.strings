@@ -461,3 +461,10 @@
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "The Mac went to sleep before the project was copied, so Claude carries on here.";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud.";
 "The saved token is incomplete. Get token makes a new one." = "The saved token is incomplete. Get token makes a new one.";
+"Disk" = "Disk";
+"Size of %@" = "Size of %@";
+"Measuring…" = "Measuring…";
+"Workspace on disk · %@" = "Workspace on disk · %@";
+"Workspaces" = "Workspaces";
+"Show disk usage in the list" = "Show disk usage in the list";
+"Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "Each Conductor or Pane workspace’s size, under its memory. Server details always show it.";

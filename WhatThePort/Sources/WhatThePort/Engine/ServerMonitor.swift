@@ -60,6 +60,7 @@ final class ServerMonitor: ObservableObject {
     ]
 
     let github = GitHubLookup()
+    let disk = WorkspaceDisk()
     private let engine = ScanEngine()
     private let appUsage = AppUsageScanner()
     private let cpuSampler = SystemCPUSampler()
@@ -159,6 +160,7 @@ final class ServerMonitor: ObservableObject {
                 }
                 // Keep previews and PRs roughly fresh in the background (no-op when disabled).
                 result.forEach { self.github.refresh($0, maxAge: 300) }
+                self.disk.refreshForList(result)
             }
         }
     }

@@ -16,7 +16,7 @@ WhatThePort is a native Swift app that lives in your menu bar, with no Dock icon
 
 ### Knows which agent started it
 
-Servers launched by Claude Code, Codex, Conductor, or [Pane](https://runpane.com) link back to the session that started them, and the port shimmers while a Claude Code or Codex agent is working. Pick up the conversation, jump to the Pane terminal, check the branch, or open a Vercel preview. Optional pull request links use the GitHub CLI you’re already signed in to.
+Servers launched by Claude Code, Codex, Conductor, or [Pane](https://runpane.com) link back to the session that started them, and the port shimmers while a Claude Code or Codex agent is working. Pick up the conversation, jump to the Pane terminal, check the branch and how much disk its Conductor or Pane workspace takes, or open a Vercel preview. Optional pull request links use the GitHub CLI you’re already signed in to.
 
 ![Marketing demo of a server’s detail view with its agent session, git branch, memory and CPU charts, and preview link](docs/images/sessions.jpg)
 
@@ -47,7 +47,7 @@ The prebuilt download is for **Apple Silicon Macs running macOS 14 or later**. T
 ## Features
 
 - **Every dev server at a glance** - Port, project, git branch, uptime and memory for each server, with stable port colors and a whole-Mac memory bar for servers, other apps, and free RAM
-- **Knows what started it** - Links servers to the Claude Code, Codex, Conductor or Pane session that launched them
+- **Knows what started it** - Links servers to the Claude Code, Codex, Conductor or Pane session that launched them, and shows how much disk each Conductor or Pane workspace takes
 - **Resource charts** - 10 minutes of memory and CPU history per server, summed across its own process tree
 - **Leak detection** - Servers over 2 GB, or growing fast, turn amber in the list and the menu bar
 - **Clean up** - Find servers from deleted worktrees or that have gone idle, and stop them in bulk
@@ -113,7 +113,7 @@ Open Settings from the gear in the popover (⌘,):
 - **Alerts** - Memory threshold, leak warnings, snooze length, start/stop notifications
 - **Clean up** - Off / Ask / Automatic, what counts as idle or stale, protected processes, force-quit delay
 - **Ports & processes** - Port range and which processes count as dev servers
-- **Integrations** - Claude Code, Codex, Conductor and Pane session links, branch names and prefixes, containers, Vercel previews and pull requests
+- **Integrations** - Claude Code, Codex, Conductor and Pane session links, workspace disk usage in the list, branch names and prefixes, containers, Vercel previews and pull requests
 - **Cloud** - Move Claude Code to the cloud when the lid closes: a Setup list showing what's ready and what's missing, with buttons that open your terminal to install or sign in to the Vercel CLI and to get a Claude Code token (you only approve the sign-in in your browser); Try it, which shows the lid's angle live, sets the angle the hand-over starts at and rehearses closing the lid without moving anything; the provider (Vercel Sandbox by default, through the Vercel CLI you're signed in to or a token on Macs without it, or boat, with its API key), a Claude Code token from `claude setup-token` (Get token runs it for you), whether to start as the lid closes (at 45° by default), whether to play a chime as the work leaves and comes back (a trackpad you're touching taps too), and Hand over now
 - **About** - Version, update controls, bug reports or feature requests as GitHub issues with your app and macOS versions filled in, a tip jar and a share link. Once a month, a notification asks for a tip or a share. Tipping turns it off, and so does **Monthly tip reminder**.
 

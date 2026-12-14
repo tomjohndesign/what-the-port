@@ -107,6 +107,7 @@ struct ServerSection: Identifiable {
 /// The Pane terminal a server was started from.
 struct PaneWorkspace {
     let name: String
+    let path: String
     /// `pane://open?pane=<id>&panel=<id>` focuses that terminal in Pane.
     let link: URL
 
@@ -118,6 +119,7 @@ struct PaneWorkspace {
         if let panel = environment["PANE_PANEL_ID"] { components.queryItems?.append(URLQueryItem(name: "panel", value: panel)) }
         guard let link = components.url else { return nil }
         self.name = (path as NSString).lastPathComponent
+        self.path = path
         self.link = link
     }
 }
@@ -138,6 +140,8 @@ struct Server: Identifiable {
     var startedAt: Date?
     var project: ProjectInfo
     var conductorWorkspace: String?
+    /// Conductor's `CONDUCTOR_WORKSPACE_PATH`, the workspace's own folder.
+    var conductorWorkspacePath: String? = nil
     var paneWorkspace: PaneWorkspace?
     var agent: AgentSession?
     /// Set when the port is published by a Docker or OrbStack container. The
@@ -215,6 +219,12 @@ struct Server: Identifiable {
         if memory >= alertThreshold || isLeaking() { return .attention }
         if isIdle { return .idle }
         return .running
+    }
+
+    /// The Conductor or Pane workspace folder, whose size the Disk row shows.
+    var workspacePath: String? {
+        if conductorWorkspace != nil { return conductorWorkspacePath ?? project.root }
+        return paneWorkspace?.path
     }
 
     /// Short location label: Conductor or Pane workspace, git worktree, or parent folder.

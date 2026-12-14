@@ -447,6 +447,24 @@ private struct ServerSectionHeader: View {
     }
 }
 
+/// The workspace's size, in small type under the row's memory.
+private struct WorkspaceDiskCaption: View {
+    let server: Server
+    @ObservedObject var disk: WorkspaceDisk
+
+    var body: some View {
+        if let size = disk.size(for: server) {
+            HStack(spacing: 3) {
+                Image(systemName: "internaldrive").font(.system(size: 9, weight: .medium))
+                Text(WorkspaceDisk.format(size)).font(Theme.monoCaption).lineLimit(1)
+            }
+            .fixedSize()
+            .foregroundStyle(Theme.text3)
+            .help(L10n.format("Workspace on disk · %@", WorkspaceDisk.format(size)))
+        }
+    }
+}
+
 struct RowSelection {
     let isSelected: Bool
     let reason: CleanUpReason?
@@ -462,6 +480,7 @@ struct ServerRow: View {
     var onHover: (Bool) -> Void = { _ in }
     let open: () -> Void
     @State private var isHovered = false
+    @AppStorage(Preferences.workspaceDiskInList) private var diskInList = false
 
     var body: some View {
         let status = monitor.status(of: server)
@@ -522,10 +541,15 @@ struct ServerRow: View {
             }
             .frame(width: isHovered && selecting == nil ? 70 : 40, height: 18)
 
-            Text(Format.bytesString(server.memory))
-                .font(Theme.mono)
-                .foregroundStyle(attention ? Theme.amber : Theme.text1.opacity(0.85))
-                .frame(width: 64, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Format.bytesString(server.memory))
+                    .font(Theme.mono)
+                    .foregroundStyle(attention ? Theme.amber : Theme.text1.opacity(0.85))
+                if diskInList, server.workspacePath != nil {
+                    WorkspaceDiskCaption(server: server, disk: monitor.disk)
+                }
+            }
+            .frame(width: 64, alignment: .trailing)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)

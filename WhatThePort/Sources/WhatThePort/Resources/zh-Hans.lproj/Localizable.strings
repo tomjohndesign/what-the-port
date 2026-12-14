@@ -461,3 +461,10 @@
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "项目还没拷贝完 Mac 就睡眠了，所以 Claude 会在这里继续。";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "已保存的 Claude Code 令牌不完整。请在“设置 → 云端”获取新令牌。";
 "The saved token is incomplete. Get token makes a new one." = "已保存的令牌不完整。点“获取令牌”可生成新的。";
+"Disk" = "磁盘";
+"Size of %@" = "%@ 的大小";
+"Measuring…" = "正在测量…";
+"Workspace on disk · %@" = "工作区占用磁盘 · %@";
+"Workspaces" = "工作区";
+"Show disk usage in the list" = "在列表中显示磁盘占用";
+"Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "在内存下方显示每个 Conductor 或 Pane 工作区的大小。服务器详情始终显示。";
