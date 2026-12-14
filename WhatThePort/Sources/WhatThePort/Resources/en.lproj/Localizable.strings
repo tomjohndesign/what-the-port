@@ -456,15 +456,12 @@
 "Claude Code didn't accept the saved token. Get token makes a new one." = "Claude Code didn't accept the saved token. Get token makes a new one.";
 "Claude stopped with an error in the cloud: %@" = "Claude stopped with an error in the cloud: %@";
 "Click to open the chat, then paste to carry on." = "Click to open the chat, then paste to carry on.";
-"Copy message and open chat" = "Copy message and open chat";
 "Dismiss all" = "Dismiss all";
 "Incomplete" = "Incomplete";
-"From the cloud: %d" = "From the cloud: %d";
 "Claude couldn't start in the cloud." = "Claude couldn't start in the cloud.";
 "Not accepted" = "Not accepted";
 "Open again in your terminal" = "Open again in your terminal";
 "Open in terminal" = "Open in terminal";
-"Paste it to carry on" = "Paste it to carry on";
 "The Mac went to sleep before Claude could start in the cloud." = "The Mac went to sleep before Claude could start in the cloud.";
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "The Mac went to sleep before the project was copied, so Claude carries on here.";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud.";
@@ -477,3 +474,9 @@
 "Show disk usage in the list" = "Show disk usage in the list";
 "Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "Each Conductor or Pane workspace’s size, under its memory. Server details always show it.";
 "Some work couldn't come back" = "Some work couldn't come back";
+"From the cloud" = "From the cloud";
+"Open chat" = "Open chat";
+"Open" = "Open";
+"Couldn't move" = "Couldn't move";
+"Files changed: %d" = "Files changed: %d";
+"No changes" = "No changes";

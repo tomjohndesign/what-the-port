@@ -456,15 +456,12 @@
 "Claude Code didn't accept the saved token. Get token makes a new one." = "Claude Code לא קיבל את האסימון השמור. ״קבלת אסימון״ יוצר חדש.";
 "Claude stopped with an error in the cloud: %@" = "Claude נעצר עם שגיאה בענן: %@";
 "Click to open the chat, then paste to carry on." = "לוחצים כדי לפתוח את הצ׳אט, ואז מדביקים כדי להמשיך.";
-"Copy message and open chat" = "העתקת ההודעה ופתיחת הצ׳אט";
 "Dismiss all" = "סגירת הכול";
 "Incomplete" = "לא שלם";
-"From the cloud: %d" = "מהענן: %d";
 "Claude couldn't start in the cloud." = "Claude לא הצליח להתחיל בענן.";
 "Not accepted" = "לא התקבל";
 "Open again in your terminal" = "נפתח שוב בטרמינל";
 "Open in terminal" = "פתיחה בטרמינל";
-"Paste it to carry on" = "מדביקים כדי להמשיך";
 "The Mac went to sleep before Claude could start in the cloud." = "ה-Mac נכנס לשינה לפני ש-Claude הספיק להתחיל בענן.";
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "ה-Mac נכנס לשינה לפני שהפרויקט הועתק, אז Claude ממשיך כאן.";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "האסימון השמור של Claude Code לא שלם. אפשר לקבל חדש בהגדרות ← ענן.";
@@ -477,3 +474,9 @@
 "Show disk usage in the list" = "הצגת השימוש בדיסק ברשימה";
 "Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "הגודל של כל סביבת עבודה של Conductor או Pane, מתחת לזיכרון שלה. פרטי השרת תמיד מציגים אותו.";
 "Some work couldn't come back" = "חלק מהעבודה לא הצליח לחזור";
+"From the cloud" = "מהענן";
+"Open chat" = "פתיחת צ׳אט";
+"Open" = "פתיחה";
+"Couldn't move" = "ההעברה נכשלה";
+"Files changed: %d" = "קבצים ששונו: %d";
+"No changes" = "ללא שינויים";

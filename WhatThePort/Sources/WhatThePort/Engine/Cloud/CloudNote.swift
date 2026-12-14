@@ -25,6 +25,8 @@ struct CloudNote: Codable, Equatable, Identifiable {
     let message: String?
     /// Where the cloud's changes are; nil when it never got there.
     let changes: String?
+    /// Short summary of the cloud's changes for compact popover rows.
+    var shortChanges: String? = nil
     /// The message that carries the conversation on.
     let prompt: String
     /// Already open again in a terminal, with the prompt sent.
@@ -81,6 +83,15 @@ extension ProjectSnapshot.Outcome {
         case .applied(let files): return L10n.format("Files changed: %d. They're in your project as uncommitted changes.", files)
         case .branch(let name, let files):
             return L10n.format("You edited the project meanwhile, so the cloud's changes are on branch %1$@. Files changed: %2$d.", name, files)
+        }
+    }
+
+    /// Compact change summary for a single-line popover caption.
+    var shortSummary: String {
+        switch self {
+        case .unchanged: return L10n.text("No changes")
+        case .applied(let files): return L10n.format("Files changed: %d", files)
+        case .branch(let name, let files): return "\(name) · \(L10n.format("Files changed: %d", files))"
         }
     }
 }

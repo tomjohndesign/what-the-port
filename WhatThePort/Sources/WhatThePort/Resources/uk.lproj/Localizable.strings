@@ -456,15 +456,12 @@
 "Claude Code didn't accept the saved token. Get token makes a new one." = "Claude Code не прийняв збережений токен. «Отримати токен» створить новий.";
 "Claude stopped with an error in the cloud: %@" = "Claude зупинився через помилку в хмарі: %@";
 "Click to open the chat, then paste to carry on." = "Натисніть, щоб відкрити чат, і вставте повідомлення, щоб продовжити.";
-"Copy message and open chat" = "Скопіювати повідомлення й відкрити чат";
 "Dismiss all" = "Закрити все";
 "Incomplete" = "Неповний";
-"From the cloud: %d" = "З хмари: %d";
 "Claude couldn't start in the cloud." = "Claude не зміг запуститися в хмарі.";
 "Not accepted" = "Не прийнято";
 "Open again in your terminal" = "Знову відкрито у вашому терміналі";
 "Open in terminal" = "Відкрити в терміналі";
-"Paste it to carry on" = "Вставте, щоб продовжити";
 "The Mac went to sleep before Claude could start in the cloud." = "Mac заснув, перш ніж Claude встиг запуститися в хмарі.";
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "Mac заснув, перш ніж проєкт скопіювався, тож Claude продовжує тут.";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "Збережений токен Claude Code неповний. Отримайте новий у Налаштуваннях → Хмара.";
@@ -477,3 +474,9 @@
 "Show disk usage in the list" = "Показувати використання диска у списку";
 "Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "Розмір кожного робочого простору Conductor або Pane під його пам’яттю. Деталі сервера показують його завжди.";
 "Some work couldn't come back" = "Частину роботи не вдалося повернути";
+"From the cloud" = "З хмари";
+"Open chat" = "Відкрити чат";
+"Open" = "Відкрити";
+"Couldn't move" = "Не вдалося перенести";
+"Files changed: %d" = "Змінено файлів: %d";
+"No changes" = "Без змін";

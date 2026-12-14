@@ -456,15 +456,12 @@
 "Claude Code didn't accept the saved token. Get token makes a new one." = "Claude Code hat das gespeicherte Token nicht akzeptiert. „Token holen“ erstellt ein neues.";
 "Claude stopped with an error in the cloud: %@" = "Claude hat in der Cloud mit einem Fehler aufgehört: %@";
 "Click to open the chat, then paste to carry on." = "Klick, um den Chat zu öffnen, und füg die Nachricht ein, um weiterzumachen.";
-"Copy message and open chat" = "Nachricht kopieren und Chat öffnen";
 "Dismiss all" = "Alle ausblenden";
 "Incomplete" = "Unvollständig";
-"From the cloud: %d" = "Aus der Cloud: %d";
 "Claude couldn't start in the cloud." = "Claude konnte in der Cloud nicht starten.";
 "Not accepted" = "Nicht akzeptiert";
 "Open again in your terminal" = "Wieder in deinem Terminal geöffnet";
 "Open in terminal" = "Im Terminal öffnen";
-"Paste it to carry on" = "Einfügen, um weiterzumachen";
 "The Mac went to sleep before Claude could start in the cloud." = "Der Mac ging in den Ruhezustand, bevor Claude in der Cloud starten konnte.";
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "Der Mac ging in den Ruhezustand, bevor das Projekt kopiert war. Claude macht deshalb hier weiter.";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "Das gespeicherte Claude-Code-Token ist unvollständig. Hol dir unter Einstellungen → Cloud ein neues.";
@@ -477,3 +474,9 @@
 "Show disk usage in the list" = "Festplattenbelegung in der Liste anzeigen";
 "Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "Die Größe jedes Conductor- oder Pane-Workspace auf der Festplatte, unter seinem Arbeitsspeicher. Die Serverdetails zeigen sie immer.";
 "Some work couldn't come back" = "Ein Teil der Arbeit konnte nicht zurückkommen";
+"From the cloud" = "Aus der Cloud";
+"Open chat" = "Chat öffnen";
+"Open" = "Öffnen";
+"Couldn't move" = "Verschieben fehlgeschlagen";
+"Files changed: %d" = "Geänderte Dateien: %d";
+"No changes" = "Keine Änderungen";

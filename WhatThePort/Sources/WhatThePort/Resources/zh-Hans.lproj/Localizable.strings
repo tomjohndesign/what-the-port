@@ -456,15 +456,12 @@
 "Claude Code didn't accept the saved token. Get token makes a new one." = "Claude Code 未接受已保存的令牌。点“获取令牌”可生成新的。";
 "Claude stopped with an error in the cloud: %@" = "Claude 在云端因错误停止：%@";
 "Click to open the chat, then paste to carry on." = "点按打开聊天，然后粘贴即可继续。";
-"Copy message and open chat" = "拷贝消息并打开聊天";
 "Dismiss all" = "全部关闭";
 "Incomplete" = "不完整";
-"From the cloud: %d" = "来自云端：%d";
 "Claude couldn't start in the cloud." = "Claude 未能在云端启动。";
 "Not accepted" = "未被接受";
 "Open again in your terminal" = "已在终端中重新打开";
 "Open in terminal" = "在终端中打开";
-"Paste it to carry on" = "粘贴即可继续";
 "The Mac went to sleep before Claude could start in the cloud." = "Claude 还没来得及在云端启动，Mac 就睡眠了。";
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "项目还没拷贝完 Mac 就睡眠了，所以 Claude 会在这里继续。";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "已保存的 Claude Code 令牌不完整。请在“设置 → 云端”获取新令牌。";
@@ -477,3 +474,9 @@
 "Show disk usage in the list" = "在列表中显示磁盘占用";
 "Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "在内存下方显示每个 Conductor 或 Pane 工作区的大小。服务器详情始终显示。";
 "Some work couldn't come back" = "部分工作未能回来";
+"From the cloud" = "来自云端";
+"Open chat" = "打开聊天";
+"Open" = "打开";
+"Couldn't move" = "未能移至云端";
+"Files changed: %d" = "已更改的文件：%d";
+"No changes" = "无更改";

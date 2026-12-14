@@ -38,21 +38,23 @@ struct CloudRows: View {
                 SectionDivider()
             }
         }
-        if center.notes.count > Self.visibleNotes {
-            HStack {
-                Text(L10n.format("From the cloud: %d", center.notes.count))
-                    .font(Theme.bodyMedium).foregroundStyle(Theme.text1)
-                Spacer(minLength: 8)
-                Button(L10n.text("Dismiss all")) { center.dismissNotes() }
-                    .buttonStyle(PillButtonStyle())
+        if !center.notes.isEmpty {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    CloudSectionHeader(title: L10n.text("From the cloud"),
+                                       detail: center.notes.count > Self.visibleNotes ? String(center.notes.count) : nil,
+                                       action: center.notes.count > 1 ? L10n.text("Dismiss all") : nil) {
+                        center.dismissNotes()
+                    }
+                    if center.notes.count > Self.visibleNotes {
+                        ScrollView { cards }.frame(height: CGFloat(Self.visibleNotes) * 66)
+                    } else {
+                        cards
+                    }
+                }
+                .padding(6)
+                SectionDivider()
             }
-            .padding(.horizontal, Theme.inset)
-            .padding(.vertical, 8)
-            SectionDivider()
-            ScrollView { cards }.frame(height: 320)
-            SectionDivider()
-        } else {
-            cards
         }
     }
 
@@ -71,8 +73,7 @@ struct CloudRows: View {
     private var cards: some View {
         VStack(spacing: 0) {
             ForEach(center.notes) { note in
-                CloudNoteCard(note: note, open: { center.open(note) }, dismiss: { center.dismiss(note) })
-                SectionDivider()
+                CloudNoteCard(note: note, glyphWidth: Self.portWidth, open: { center.open(note) }, dismiss: { center.dismiss(note) })
             }
         }
     }
@@ -333,6 +334,8 @@ private struct CloudProjectRow<Buttons: View>: View {
     var glyphWidth: CGFloat = 14
     @ViewBuilder let buttons: Buttons
 
+    private var title: String { titles.joined(separator: ", ") }
+
     var body: some View {
         HStack(spacing: 10) {
             Group {
@@ -344,11 +347,19 @@ private struct CloudProjectRow<Buttons: View>: View {
             }
             .frame(width: glyphWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(titles.enumerated()), id: \.offset) { _, title in
-                    Text(title).font(Theme.bodyMedium).foregroundStyle(Theme.text1).lineLimit(1).help(title)
-                }
+                Text(title)
+                    .font(Theme.bodyMedium)
+                    .foregroundStyle(Theme.text1)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(title)
                 if !caption.isEmpty {
-                    Text(caption).font(Theme.caption).foregroundStyle(isProblem ? Theme.amber : Theme.text2).lineLimit(2)
+                    Text(caption)
+                        .font(Theme.caption)
+                        .foregroundStyle(isProblem ? Theme.amber : Theme.text2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(caption)
                 }
             }
             Spacer(minLength: 8)
@@ -357,70 +368,91 @@ private struct CloudProjectRow<Buttons: View>: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
         .frame(minHeight: 52)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 /// What one conversation did in the cloud, and the way back into it.
 struct CloudNoteCard: View {
     let note: CloudNote
+    var glyphWidth: CGFloat = 48
     let open: () -> Void
     let dismiss: () -> Void
+    @State private var isHovered = false
+
+    private var isProblem: Bool { note.kind != .returned }
+    private var primaryTitle: String { note.title ?? note.project }
+
+    private var subtitle: String {
+        var parts = [note.project]
+        switch note.kind {
+        case .returned:
+            if let summary = note.shortChanges ?? note.changes { parts.append(summary) }
+        case .failedInCloud:
+            parts.append(L10n.text("Stopped early"))
+        case .couldNotMove:
+            parts.append(L10n.text("Couldn't move"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var tooltip: String {
+        [note.headline, note.title, note.plainMessage, note.changes, note.reopened ? L10n.text("Open again in your terminal") : nil]
+            .compactMap { $0 }
+            .joined(separator: "\n")
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            DotGridView(glyph: .cloud, size: 14, color: note.kind == .returned ? Theme.text2 : Theme.amber)
+            DotGridView(glyph: .cloud, size: 14, color: isProblem ? Theme.amber : Theme.text2)
                 .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(note.headline).font(Theme.bodyMedium).foregroundStyle(Theme.text1).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let title = note.title {
-                    Text(title).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                .frame(width: glyphWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(primaryTitle)
+                            .font(Theme.bodyMedium)
+                            .foregroundStyle(Theme.text1)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(subtitle)
+                            .font(Theme.caption)
+                            .foregroundStyle(isProblem ? Theme.amber : Theme.text2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: 6)
+                    HStack(spacing: 4) {
+                        if note.canOpen {
+                            Button(note.harness == .conductor ? L10n.text("Open chat") : L10n.text("Open"), action: open)
+                                .buttonStyle(PillButtonStyle())
+                                .lineLimit(1)
+                                .fixedSize()
+                                .help(note.harness == .conductor
+                                      ? L10n.text("Click to open the chat, then paste to carry on.")
+                                      : L10n.text("Open in terminal"))
+                        }
+                        IconButton(systemName: "xmark", tint: Theme.text3, background: .clear, size: 20, help: L10n.text("Dismiss"), action: dismiss)
+                            .accessibilityLabel(L10n.text("Dismiss"))
+                    }
+                    .fixedSize()
                 }
                 if let message = note.plainMessage {
-                    Text(message).font(Theme.caption).foregroundStyle(Theme.text2).lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(message)
-                }
-                if let changes = note.changes {
-                    Text(changes).font(Theme.caption).foregroundStyle(Theme.text3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if note.canOpen {
-                    // Side by side where the language leaves room.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { openButton; pasteHint }
-                        VStack(alignment: .leading, spacing: 6) { openButton; pasteHint }
-                    }
-                    .padding(.top, 4)
-                } else {
-                    Text(L10n.text("Open again in your terminal")).font(Theme.caption).foregroundStyle(Theme.text3)
+                    Text(message)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.top, 1)
                 }
             }
-            Spacer(minLength: 0)
-            Button(action: dismiss) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.text3)
-                    .frame(width: 20, height: 20).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L10n.text("Dismiss"))
-            .accessibilityLabel(L10n.text("Dismiss"))
         }
-        .padding(.horizontal, Theme.inset)
-        .padding(.vertical, 10)
-    }
-
-    private var openButton: some View {
-        Button(note.harness == .conductor ? L10n.text("Copy message and open chat") : L10n.text("Open in terminal"), action: open)
-            .buttonStyle(PillButtonStyle())
-            .lineLimit(1)
-            .fixedSize()
-    }
-
-    @ViewBuilder private var pasteHint: some View {
-        if note.harness == .conductor {
-            Text(L10n.text("Paste it to carry on")).font(Theme.caption).foregroundStyle(Theme.text3).lineLimit(1).fixedSize()
-        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(minHeight: 52)
+        .background(isHovered ? Theme.hover : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .help(tooltip)
     }
 }
 

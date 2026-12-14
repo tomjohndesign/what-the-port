@@ -999,8 +999,8 @@ final class CloudHandoverCenter: ObservableObject {
             add(CloudNote(sessionID: session.id, project: handover.projectName, title: session.title, directory: session.directory,
                           harness: harness, conductorChat: session.conductorChat, kind: kind,
                           message: started ? run?.last.map { String($0.text.prefix(1200)) } : L10n.text("Claude couldn't start in the cloud."),
-                          changes: started ? outcome.summary : nil, prompt: prompt,
-                          reopened: harness == .terminal && reopens))
+                          changes: started ? outcome.summary : nil, shortChanges: started ? outcome.shortSummary : nil,
+                          prompt: prompt, reopened: harness == .terminal && reopens))
         }
     }
 
@@ -1239,19 +1239,19 @@ final class CloudHandoverCenter: ObservableObject {
     func showNotePreview(extra: Int = 0) {
         handovers = []
         phase = .idle
-        func note(_ id: String, _ project: String, _ title: String, _ harness: AgentHarness, _ kind: CloudNote.Kind, _ message: String, _ changes: String?) -> CloudNote {
+        func note(_ id: String, _ project: String, _ title: String, _ harness: AgentHarness, _ kind: CloudNote.Kind, _ message: String, _ outcome: ProjectSnapshot.Outcome?) -> CloudNote {
             CloudNote(sessionID: id, project: project, title: title, directory: "/Users/you/code/\(project)", harness: harness, conductorChat: nil,
-                      kind: kind, message: message, changes: changes, prompt: "", reopened: harness == .terminal)
+                      kind: kind, message: message, changes: outcome?.summary, shortChanges: outcome?.shortSummary, prompt: "", reopened: harness == .terminal)
         }
         notes = [
             note("1", "storefront", "Redesign checkout", .conductor, .returned,
                  "The new checkout is in place and all 42 tests pass. The order summary now stays on screen as you scroll, and the address form checks postcodes as you type.",
-                 ProjectSnapshot.Outcome.applied(files: 6).summary),
+                 .applied(files: 6)),
             note("2", "api", "Fix tax rounding", .terminal, .returned, "Rounding now happens once, on the order total.",
-                 ProjectSnapshot.Outcome.applied(files: 2).summary),
+                 .applied(files: 2)),
             note("3", "docs", "Rewrite the quick start", .conductor, .couldNotMove, CloudError.interruptedBySleep.localizedDescription, nil),
         ]
-        notes += (0..<extra).map { note("extra-\($0)", "admin", "Add filters", .conductor, .returned, "Added the filters.", ProjectSnapshot.Outcome.unchanged.summary) }
+        notes += (0..<extra).map { note("extra-\($0)", "admin", "Add filters", .conductor, .returned, "Added the filters.", .unchanged) }
     }
 
     // MARK: - State

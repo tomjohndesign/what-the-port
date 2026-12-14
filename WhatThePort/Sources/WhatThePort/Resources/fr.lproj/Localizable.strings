@@ -456,15 +456,12 @@
 "Claude Code didn't accept the saved token. Get token makes a new one." = "Claude Code n’a pas accepté le jeton enregistré. « Obtenir un jeton » en crée un nouveau.";
 "Claude stopped with an error in the cloud: %@" = "Claude s’est arrêté sur une erreur dans le cloud : %@";
 "Click to open the chat, then paste to carry on." = "Cliquez pour ouvrir le chat, puis collez le message pour continuer.";
-"Copy message and open chat" = "Copier le message et ouvrir le chat";
 "Dismiss all" = "Tout ignorer";
 "Incomplete" = "Incomplet";
-"From the cloud: %d" = "Depuis le cloud : %d";
 "Claude couldn't start in the cloud." = "Claude n’a pas pu démarrer dans le cloud.";
 "Not accepted" = "Non accepté";
 "Open again in your terminal" = "Rouverte dans votre terminal";
 "Open in terminal" = "Ouvrir dans le terminal";
-"Paste it to carry on" = "Collez-le pour continuer";
 "The Mac went to sleep before Claude could start in the cloud." = "Le Mac s’est mis en veille avant que Claude puisse démarrer dans le cloud.";
 "The Mac went to sleep before the project was copied, so Claude carries on here." = "Le Mac s’est mis en veille avant la fin de la copie du projet, donc Claude continue ici.";
 "The saved Claude Code token is incomplete. Get a new one in Settings → Cloud." = "Le jeton Claude Code enregistré est incomplet. Obtenez-en un nouveau dans Réglages → Cloud.";
@@ -477,3 +474,9 @@
 "Show disk usage in the list" = "Afficher l’espace disque dans la liste";
 "Each Conductor or Pane workspace’s size, under its memory. Server details always show it." = "La taille de chaque espace de travail Conductor ou Pane, sous sa mémoire. Les détails du serveur l’affichent toujours.";
 "Some work couldn't come back" = "Une partie du travail n’a pas pu revenir";
+"From the cloud" = "Depuis le cloud";
+"Open chat" = "Ouvrir le chat";
+"Open" = "Ouvrir";
+"Couldn't move" = "Déplacement impossible";
+"Files changed: %d" = "Fichiers modifiés : %d";
+"No changes" = "Aucune modification";
